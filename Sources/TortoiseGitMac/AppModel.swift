@@ -1,0 +1,379 @@
+import AppKit
+import FinderSync
+import Foundation
+import SwiftUI
+import TGitCore
+import TGitKit
+
+struct LogLine: Identifiable {
+    let id = UUID()
+    let time = Date()
+    let text: String
+    let isError: Bool
+
+    var stamp: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter.string(from: time)
+    }
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    // 共享通道
+    @Published private(set) var channelTier: SharedChannelTier = .none
+    @Published private(set) var channelRootPath = ""
+    @Published private(set) var channelWritable = false
+    @Published private(set) var extensionVisible = false
+
+    // 扩展
+    @Published private(set) var extensionEnabled = false
+
+    /// 扩展最近一次写下心跳的内容。nil = 扩展从未被加载过。
+    @Published private(set) var heartbeat: ExtensionHeartbeat?
+
+    // 仓库
+    @Published private(set) var repos: [RepoRef] = []
+
+    // git
+    @Published private(set) var gitSummary = "检测中…"
+
+    /// 每个仓库的扫描摘要（文件数 / 目录数 / 耗时 / 索引文件名）
+    @Published private(set) var statusSummaries: [String: String] = [:]
+
+    // 日志
+    @Published private(set) var log: [LogLine] = []
+
+    private var channel = SharedChannel.resolve()
+    private var signer: LinkSigner?
+    private var gitExecutor: GitExecutor?
+    private var coordinator: StatusCoordinator?
+
+    var demoDirectory: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("tgit-demo", isDirectory: true)
+    }
+
+    private init() {
+        bootstrap()
+    }
+
+    // MARK: - 启动
+
+    func bootstrap() {
+        channel = SharedChannel.resolve()
+        channelTier = channel.tier
+        channelRootPath = channel.root.path
+        channelWritable = SharedChannel.probe(channel.root) == .writable
+        extensionVisible = channel.isVisibleToExtension
+
+        signer = LinkSigner.loadOrCreate(in: channel)
+        append("共享通道：\(channel.tier.rawValue) @ \(channel.root.path)", error: false)
+        if !channelWritable {
+            append("⚠️ 共享通道不可写，将降级到 \(SharedChannelTier.appSupport.rawValue)", error: true)
+        }
+        if !extensionVisible {
+            append("⚠️ Finder 扩展读不到这个通道，角标不会工作", error: true)
+        }
+
+        gitExecutor = GitExecutor()
+        if let executor = gitExecutor {
+            Task { @MainActor in
+                let binaryPath = await executor.binaryPath
+                let result = try? await executor.run(["--version"])
+                let version = result?.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) ?? "未知"
+                self.gitSummary = "\(version)  ·  \(binaryPath)"
+            }
+
+            // 状态引擎：主 App 侧唯一跑 git status 的地方，算完写 mmap 索引给扩展读
+            let coordinator = StatusCoordinator(channel: channel)
+            coordinator.configure(executor: executor)
+            coordinator.log = { [weak self] text, isError in
+                self?.append(text, error: isError)
+            }
+            coordinator.onChange = { [weak self, weak coordinator] in
+                guard let self, let coordinator else { return }
+                self.statusSummaries = coordinator.summaries
+            }
+            self.coordinator = coordinator
+        } else {
+            gitSummary = "未找到 git"
+        }
+
+        repos = channel.readRegistry().repos
+        coordinator?.apply(repos: repos)
+        refreshExtensionState()
+        refreshHeartbeat()
+    }
+
+    func refresh() {
+        repos = channel.readRegistry().repos
+        coordinator?.apply(repos: repos)
+        coordinator?.rescanAll(force: true)
+        refreshExtensionState()
+        refreshHeartbeat()
+        append("已刷新（\(repos.count) 个仓库）", error: false)
+    }
+
+    /// 读扩展心跳。这是判断"扩展到底有没有被 Finder 拉起来"的唯一可外部观测信号——
+    /// 本机的 pluginkit 枚举被系统禁用，截屏也拿不到，只能靠它。
+    func refreshHeartbeat() {
+        let beat = ExtensionHeartbeatFile.read(in: channel)
+        heartbeat = beat
+        if let beat {
+            let ageText = String(format: "%.0f", beat.age())
+            append("扩展心跳：\(ageText) 秒前，pid=\(beat.pid)，tier=\(beat.tier)，仓库=\(beat.repoCount)，角标=\(beat.badgeCount)",
+                   error: !beat.isFresh())
+        } else {
+            append("没有扩展心跳 —— 扩展进程从未被 Finder 启动过", error: true)
+        }
+    }
+
+    func refreshExtensionState() {
+        extensionEnabled = FIFinderSyncController.isExtensionEnabled
+        append("Finder 扩展启用状态：\(extensionEnabled ? "已启用" : "未启用")", error: !extensionEnabled)
+    }
+
+    // MARK: - 演示环境
+
+    /// 造一个包含 9 种状态示例文件的目录。
+    /// Phase 0 的角标是**按文件名硬编码**的，目的是一次性看到 9 种渲染效果，
+    /// 与真实 git 状态无关（真实解析在 Phase 1）。
+    func prepareDemo() {
+        let fm = FileManager.default
+        let root = demoDirectory
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let files: [(String, String)] = [
+            ("01-conflicted.txt", "冲突示例"),
+            ("02-deleted.txt", "删除示例"),
+            ("03-modified.txt", "修改示例"),
+            ("04-added.txt", "新增示例"),
+            ("05-unversioned.txt", "未跟踪示例"),
+            ("06-ignored.txt", "已忽略示例"),
+            ("07-readonly.txt", "只读示例"),
+            ("08-submodule.txt", "子模块示例"),
+            ("09-normal.txt", "正常示例"),
+            ("10-修改示例.txt", "中文名示例"),
+        ]
+        for (name, content) in files {
+            try? content.write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+
+        try? fm.createDirectory(at: root.appendingPathComponent("子目录", isDirectory: true), withIntermediateDirectories: true)
+        try? "子目录内的修改示例".write(to: root.appendingPathComponent("子目录/03-modified.txt"),
+                                   atomically: true, encoding: .utf8)
+
+        // 真实 git 仓库，用于后续把状态接到真实 git
+        if !fm.fileExists(atPath: root.appendingPathComponent(".git").path) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = ["init", "-q", root.path]
+            try? process.run()
+            process.waitUntilExit()
+        }
+
+        append("演示目录已准备好：\(root.path)", error: false)
+        registerRepo(root)
+    }
+
+    func addRepository() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "加入 TortoiseGit"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        registerRepo(url)
+    }
+
+    func registerRepo(_ url: URL) {
+        let standardized = url.resolvingSymlinksInPath().standardizedFileURL
+        var registry = channel.readRegistry()
+        if !registry.repos.contains(where: { $0.root == standardized.path }) {
+            registry.repos.append(RepoRef(root: standardized.path,
+                                          badge: true,
+                                          isFileProvider: FileProviderDetector.isFileProviderPath(standardized.path)))
+        }
+        do {
+            try channel.writeRegistry(registry)
+            repos = registry.repos
+            coordinator?.apply(repos: registry.repos)
+            append("已注册仓库：\(standardized.path)", error: false)
+            if FileProviderDetector.isFileProviderPath(standardized.path) {
+                append("⚠️ 该目录位于 File Provider 位置（iCloud/Dropbox/OneDrive），macOS 无法显示角标", error: true)
+            }
+            notifyExtensionConfigChanged()
+        } catch {
+            append("写注册表失败：\(error)", error: true)
+        }
+    }
+
+    func removeRepo(_ repo: RepoRef) {
+        var registry = channel.readRegistry()
+        registry.repos.removeAll { $0.root == repo.root }
+        try? channel.writeRegistry(registry)
+        repos = registry.repos
+        coordinator?.apply(repos: registry.repos)
+        append("已移除仓库：\(repo.root)", error: false)
+        notifyExtensionConfigChanged()
+    }
+
+    private func notifyExtensionConfigChanged() {
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.suchen.tortoisegit.registryChanged"),
+            object: nil, userInfo: nil, deliverImmediately: true)
+    }
+
+    // MARK: - 扩展管理
+
+    func openExtensionManagement() {
+        FIFinderSyncController.showExtensionManagementInterface()
+    }
+
+    func openExtensionSystemSettings() {
+        let urls = [
+            "x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.FinderSync",
+            "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
+        ]
+        for string in urls {
+            if let url = URL(string: string), NSWorkspace.shared.open(url) { return }
+        }
+    }
+
+    // MARK: - URL 处理
+
+    func handle(url: URL) {
+        guard let link = TGLink.parse(url) else {
+            append("无法解析的 URL：\(url.absoluteString)", error: true)
+            return
+        }
+
+        var message = "收到 \(link.verb.rawValue)"
+        if let root = link.root { message += "  root=\(root.path)" }
+        if !link.paths.isEmpty { message += "  paths=\(link.paths.map(\.lastPathComponent).joined(separator: ", "))" }
+
+        // 破坏性动词必须验签
+        if !link.verb.isReadOnly {
+            if let signer, let signature = link.signature {
+                let ok = signer.verify(payload: link.canonicalPayload(), signature: signature, timestamp: link.timestamp)
+                append(message + "  签名=\(ok ? "有效" : "无效")", error: !ok)
+                guard ok else { return }
+            } else {
+                append(message + "  ⚠️ 无签名（原型期放行）", error: true)
+            }
+        } else {
+            append(message, error: false)
+        }
+
+        switch link.verb {
+        case .addRepo:
+            if let root = link.root { registerRepo(root) }
+        case .removeRepo:
+            if let root = link.root {
+                var registry = channel.readRegistry()
+                registry.repos.removeAll { $0.root == root.path }
+                try? channel.writeRegistry(registry)
+                repos = registry.repos
+                coordinator?.apply(repos: registry.repos)
+                notifyExtensionConfigChanged()
+            }
+        case .refresh:
+            refresh()
+        case .settings:
+            // 从某个仓库的右键菜单进来就开该仓库的设置（能读能写仓库级配置），
+            // 否则开全局设置。
+            if let target = link.root ?? link.paths.first {
+                DialogRouter.shared.open(verb: .settings, root: resolveRepoRoot(for: target))
+            } else {
+                DialogRouter.shared.openGlobalSettings()
+            }
+        case .terminal:
+            if let root = link.root ?? link.paths.first { openTerminal(at: root) }
+        default:
+            // 其余动词一律落到对应的 TortoiseGit 式对话框
+            guard let target = link.root ?? link.paths.first else {
+                append("「\(link.verb.rawValue)」没有指定仓库路径", error: true)
+                return
+            }
+            let repoRoot = resolveRepoRoot(for: target)
+            append("打开「\(verbTitle(link.verb))」：\(repoRoot.path)", error: false)
+            DialogRouter.shared.open(verb: link.verb, root: repoRoot, paths: link.paths)
+        }
+    }
+
+    /// 右键菜单传来的可能是仓库内的子目录或某个文件，统一归到仓库根。
+    private func resolveRepoRoot(for url: URL) -> URL {
+        var candidate = url.standardizedFileURL
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDirectory),
+           !isDirectory.boolValue {
+            candidate = candidate.deletingLastPathComponent()
+        }
+        // 向上找 .git，最多 12 层，避免在 / 上死循环
+        var cursor = candidate
+        for _ in 0..<12 {
+            if FileManager.default.fileExists(atPath: cursor.appendingPathComponent(".git").path) {
+                return cursor
+            }
+            let parent = cursor.deletingLastPathComponent()
+            if parent.path == cursor.path { break }
+            cursor = parent
+        }
+        return candidate
+    }
+
+    private func verbTitle(_ verb: TGVerb) -> String {
+        switch verb {
+        case .commit: return "提交"
+        case .log: return "日志"
+        case .diff, .diffPrevious, .unified: return "差异"
+        case .revert: return "还原"
+        case .sync, .pull, .push, .fetch: return "同步"
+        default: return verb.rawValue
+        }
+    }
+
+    private func openTerminal(at url: URL) {
+        let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+        NSWorkspace.shared.open([url], withApplicationAt: terminal,
+                                configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    // MARK: - 自检
+
+    func runSelfCheck() {
+        append("—— 自检开始 ——", error: false)
+        append("通道 tier = \(channel.tier.rawValue)，扩展可见 = \(extensionVisible ? "是" : "否")", error: !extensionVisible)
+        append("通道可写 = \(channelWritable ? "是" : "否")", error: !channelWritable)
+
+        let keyOK = channel.readData(channel.linkKeyFile)?.count == 32
+        append("签名密钥 = \(keyOK ? "存在" : "缺失")", error: !keyOK)
+
+        let registry = channel.readRegistry()
+        append("注册仓库 = \(registry.repos.count) 个", error: registry.repos.isEmpty)
+
+        append("Finder 扩展 = \(FIFinderSyncController.isExtensionEnabled ? "已启用" : "未启用")",
+               error: !FIFinderSyncController.isExtensionEnabled)
+
+        refreshHeartbeat()
+
+        if let executor = gitExecutor {
+            Task { @MainActor in
+                do {
+                    let result = try await executor.status(in: self.demoDirectory, includeIgnored: false)
+                    self.append("git status 退出码 \(result.exitCode)，耗时 \(Int(result.duration * 1000))ms，输出 \(result.stdout.count) 字节", error: result.exitCode != 0)
+                } catch {
+                    self.append("git status 失败：\(error)", error: true)
+                }
+            }
+        }
+        append("—— 自检结束 ——", error: false)
+    }
+
+    func append(_ text: String, error: Bool) {
+        log.insert(LogLine(text: text, isError: error), at: 0)
+        if log.count > 200 { log.removeLast(log.count - 200) }
+    }
+}

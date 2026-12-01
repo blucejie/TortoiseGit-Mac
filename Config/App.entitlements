@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 主 App 故意**不**开启 App Sandbox（这里不声明 app-sandbox 即为不沙盒）：
+	     它需要自由读写任意仓库、fork/exec git、读 ~/.ssh、调用 credential helper。
+	     沙盒化会把这些能力全部掐掉，用户每加一个仓库都要走一遍授权。 -->
+
+	<!-- Team ID 前缀形式，macOS 上无需 provisioning profile。
+	     不要改成 group.xxx —— 那种形式反而必须要有描述文件。 -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>Q22C5PBSYP.com.suchen.tortoisegit</string>
+	</array>
+</dict>
+</plist>

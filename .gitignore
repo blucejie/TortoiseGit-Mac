@@ -1,0 +1,21 @@
+# macOS
+.DS_Store
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+
+# SwiftPM
+.build/
+Packages/*/.build/
+.swiftpm/
+
+# 生成的工程（由 xcodegen 生成，Phase 0 暂不入库）
+TortoiseGitMac.xcodeproj/
+
+# 运行时
+*.log

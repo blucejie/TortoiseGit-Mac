@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- FinderSync 扩展**必须**沙盒。
+	     关掉它 pkd 会直接拒绝加载：
+	     "Ignoring mis-configured plugin ...: plug-ins must be sandboxed" -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>Q22C5PBSYP.com.suchen.tortoisegit</string>
+	</array>
+
+	<!-- 刻意不加 network / user-selected / 仓库文件访问权：
+	     扩展只读共享通道里的索引，不碰仓库，权限越小越稳。 -->
+</dict>
+</plist>

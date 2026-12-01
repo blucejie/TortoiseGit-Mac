@@ -1,0 +1,94 @@
+name: TortoiseGitMac
+
+options:
+  bundleIdPrefix: com.suchen.tortoisegit
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  generateEmptyDirectories: false
+
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
+
+packages:
+  TGitCore:
+    path: Packages/TGitCore
+
+settings:
+  base:
+    ARCHS: arm64
+    SWIFT_VERSION: "5.0"
+
+targets:
+  # ── FinderSync 扩展（沙盒，系统强制要求）───────────────────────────
+  TortoiseGitFinderExt:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: FinderExt
+        excludes:
+          - "Info.plist"
+          - "FinderSyncExt.entitlements"
+    settings:
+      base:
+        PRODUCT_NAME: TortoiseGitFinderExt
+        PRODUCT_MODULE_NAME: TortoiseGitFinderExt
+        PRODUCT_BUNDLE_IDENTIFIER: com.suchen.tortoisegit.mac.finderext
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: FinderExt/Info.plist
+        CODE_SIGN_ENTITLEMENTS: FinderExt/FinderSyncExt.entitlements
+        # 扩展里要用 NSWorkspace.open 唤起主 App，必须关掉 API 限制
+        APPLICATION_EXTENSION_API_ONLY: NO
+        SKIP_INSTALL: YES
+        SWIFT_STRICT_CONCURRENCY: minimal
+        LD_RUNPATH_SEARCH_PATHS:
+          - $(inherited)
+          - "@executable_path/../Frameworks"
+          - "@executable_path/../../../../Frameworks"
+    dependencies:
+      - package: TGitCore
+        product: TGitCore
+      - sdk: FinderSync.framework
+
+  # ── 主 App（不沙盒）────────────────────────────────────────────────
+  TortoiseGitMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        excludes:
+          - "Info.plist"
+          - "TortoiseGitMac.entitlements"
+    settings:
+      base:
+        PRODUCT_NAME: TortoiseGitMac
+        PRODUCT_MODULE_NAME: TortoiseGitMac
+        PRODUCT_BUNDLE_IDENTIFIER: com.suchen.tortoisegit.mac
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/TortoiseGitMac.entitlements
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_USER_SELECTED_FILES: readwrite
+        LD_RUNPATH_SEARCH_PATHS:
+          - $(inherited)
+          - "@executable_path/../Frameworks"
+    dependencies:
+      - package: TGitCore
+        product: TGitKit
+      - target: TortoiseGitFinderExt
+        embed: true
+        codeSign: true
+      - sdk: FinderSync.framework
+
+schemes:
+  TortoiseGitMac:
+    build:
+      targets:
+        TortoiseGitMac: all
+        TortoiseGitFinderExt: all
+    run:
+      config: Debug
+    archive:
+      config: Release

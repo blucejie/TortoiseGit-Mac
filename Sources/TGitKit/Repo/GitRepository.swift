@@ -1,0 +1,392 @@
+import Foundation
+import TGitCore
+
+/// 面向 UI 的 git 操作门面。
+///
+/// 设计原则：**一个方法对应一个用户动作**，不做参数透传。
+/// 好处是对话框里不会出现拼错的 git 参数，坏处是新增功能要来这里加方法——
+/// 但这正是我们想要的门槛：TortoiseGit 的菜单背后就是一组固定的 git 动作。
+public actor GitRepository {
+    public let root: URL
+    private let executor: GitExecutor
+
+    public init(root: URL, executor: GitExecutor) {
+        self.root = root.resolvingSymlinksInPath().standardizedFileURL
+        self.executor = executor
+    }
+
+    // MARK: - 状态
+
+    public func status(includeIgnored: Bool = true) async throws -> StatusSnapshot {
+        let started = Date()
+        let result = try await executor.status(in: root,
+                                               includeIgnored: includeIgnored,
+                                               untrackedAll: true)
+        guard result.exitCode == 0 else {
+            throw GitError.nonZeroExit(result.exitCode, result.stderr)
+        }
+        var snapshot = StatusSnapshotParser.parse(porcelainV2: result.stdout,
+                                                 root: root,
+                                                 duration: result.duration)
+        _ = started
+        return snapshot
+    }
+
+    public func isRepository() async -> Bool {
+        guard let result = try? await executor.run(["rev-parse", "--is-inside-work-tree"],
+                                                   in: root, timeout: 10) else { return false }
+        return result.exitCode == 0 && result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
+    }
+
+    public func topLevel() async -> URL? {
+        guard let result = try? await executor.run(["rev-parse", "--show-toplevel"],
+                                                   in: root, timeout: 10),
+              result.exitCode == 0 else { return nil }
+        let path = result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    // MARK: - 暂存
+
+    /// `git add`。未跟踪与已修改都走这一条。
+    @discardableResult
+    public func stage(paths: [String]) async throws -> GitResult {
+        guard !paths.isEmpty else { return try await executor.run(["status"], in: root) }
+        return try await executor.run(["--no-optional-locks", "add", "--"] + paths, in: root, timeout: 300)
+    }
+
+    /// 取消暂存。用 `restore --staged` 而非 `reset`，语义更准确且不动工作区。
+    @discardableResult
+    public func unstage(paths: [String]) async throws -> GitResult {
+        guard !paths.isEmpty else { return try await executor.run(["status"], in: root) }
+        return try await executor.run(["restore", "--staged", "--"] + paths, in: root, timeout: 300)
+    }
+
+    // MARK: - 提交
+
+    public struct CommitOptions: Sendable {
+        public var message: String
+        public var amend: Bool = false
+        public var signOff: Bool = false
+        public var allowEmpty: Bool = false
+        /// 只提交这些路径；nil 表示提交全部已暂存内容
+        public var paths: [String]?
+        /// 提交前先把这些未跟踪/未暂存路径加入暂存区（TortoiseGit 的勾选语义）
+        public var stageFirst: [String] = []
+
+        public init(message: String) { self.message = message }
+    }
+
+    public func commit(_ options: CommitOptions) async throws -> GitResult {
+        if !options.stageFirst.isEmpty {
+            let staged = try await stage(paths: options.stageFirst)
+            guard staged.exitCode == 0 else { return staged }
+        }
+
+        var args = ["commit"]
+        if options.amend { args.append("--amend") }
+        if options.signOff { args.append("--signoff") }
+        if options.allowEmpty { args.append("--allow-empty") }
+        args += ["-F", "-"]
+        if let paths = options.paths, !paths.isEmpty { args += ["--"] + paths }
+
+        return try await executor.runWithStdin(args,
+                                              input: options.message,
+                                              in: root,
+                                              timeout: 300)
+    }
+
+    // MARK: - 日志
+
+    /// 读取提交历史。
+    ///
+    /// 一次拉 `limit` 条，UI 滚到底再拉下一页（`skip` 递增），
+    /// 避免一进日志窗口就对 10 万提交的仓库跑全量 log。
+    public func log(limit: Int = 200,
+                    skip: Int = 0,
+                    path: String? = nil,
+                    branch: String? = nil) async throws -> LogPage {
+        var args = ["--no-optional-locks", "-c", "core.quotepath=false", "log",
+                    "--date-order",
+                    "--max-count=\(limit + 1)",
+                    "--skip=\(skip)",
+                    "--pretty=format:%H%x1f%h%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ct%x1f%P%x1f%D%x1f%s%x1f%b%x1e"]
+        if let branch { args.append(branch) }
+        if let path { args += ["--", path] }
+
+        let result = try await executor.run(args, in: root, timeout: 120)
+        guard result.exitCode == 0 else {
+            throw GitError.nonZeroExit(result.exitCode, result.stderr)
+        }
+
+        var commits = parseLog(result.stdoutText)
+        let hasMore = commits.count > limit
+        if hasMore { commits.removeLast(commits.count - limit) }
+        return LogPage(commits: commits, hasMore: hasMore)
+    }
+
+    func parseLog(_ text: String) -> [CommitEntry] {
+        text.components(separatedBy: "\u{1e}")
+            .compactMap { record -> CommitEntry? in
+                let trimmed = record.trimmingCharacters(in: .newlines)
+                guard !trimmed.isEmpty else { return nil }
+                let fields = trimmed.components(separatedBy: "\u{1f}")
+                guard fields.count >= 10 else { return nil }
+                return CommitEntry(
+                    hash: fields[0],
+                    shortHash: fields[1],
+                    authorName: fields[2],
+                    authorEmail: fields[3],
+                    authorDate: Date(timeIntervalSince1970: TimeInterval(Int(fields[4]) ?? 0)),
+                    committerName: fields[5],
+                    committerDate: Date(timeIntervalSince1970: TimeInterval(Int(fields[6]) ?? 0)),
+                    parents: fields[7].split(separator: " ").map(String.init),
+                    refsRaw: fields[8],
+                    subject: fields[9],
+                    body: fields.count > 10 ? fields[10...].joined(separator: "\u{1f}")
+                                                 .trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                )
+            }
+    }
+
+    /// 某个提交改了哪些文件。
+    public func files(inCommit hash: String) async throws -> [CommitFileChange] {
+        let result = try await executor.run(
+            ["--no-optional-locks", "-c", "core.quotepath=false", "show",
+             "--format=", "--name-status", "-z", "--find-renames", hash],
+            in: root, timeout: 60)
+
+        guard result.exitCode == 0 else {
+            throw GitError.nonZeroExit(result.exitCode, result.stderr)
+        }
+
+        let tokens = String(decoding: result.stdout, as: UTF8.self)
+            .split(separator: "\u{0}", omittingEmptySubsequences: true)
+            .map(String.init)
+
+        var changes: [CommitFileChange] = []
+        var index = 0
+        while index < tokens.count {
+            let status = tokens[index]
+            index += 1
+            guard !status.isEmpty, let letter = status.first else { continue }
+
+            if letter == "R" || letter == "C" {
+                guard index + 1 < tokens.count else { break }
+                let from = tokens[index]
+                let to = tokens[index + 1]
+                index += 2
+                changes.append(CommitFileChange(change: letter == "R" ? .renamed : .copied,
+                                                path: to, origPath: from))
+            } else {
+                guard index < tokens.count else { break }
+                let path = tokens[index]
+                index += 1
+                let change: CommitFileChange.Change
+                switch letter {
+                case "A": change = .added
+                case "D": change = .deleted
+                case "T": change = .typeChanged
+                default: change = .modified
+                }
+                changes.append(CommitFileChange(change: change, path: path, origPath: nil))
+            }
+        }
+        return changes
+    }
+
+    // MARK: - 差异
+
+    public enum DiffMode: Sendable {
+        /// 工作区 vs 暂存区（未暂存的改动）
+        case worktreeVsIndex
+        /// 暂存区 vs HEAD（已暂存的改动）
+        case indexVsHead
+        /// 工作区 vs HEAD（全部改动，提交窗口默认用这个）
+        case worktreeVsHead
+        /// 特定提交
+        case commit(String)
+        /// 特定提交里的特定文件
+        case commitFile(String, String)
+    }
+
+    public func diff(mode: DiffMode, path: String? = nil) async throws -> UnifiedDiff {
+        var args = ["--no-optional-locks", "-c", "core.quotepath=false", "diff",
+                    "--no-color", "--no-ext-diff", "-U3", "--find-renames"]
+
+        var acceptsPathArgument = true
+        switch mode {
+        case .worktreeVsIndex:
+            break
+        case .indexVsHead:
+            args.append("--cached")
+        case .worktreeVsHead:
+            args.append("HEAD")
+        case .commit(let hash):
+            args = ["--no-optional-locks", "-c", "core.quotepath=false", "show",
+                    "--no-color", "--no-ext-diff", "--format=", "-U3",
+                    "--find-renames", hash]
+        case .commitFile(let hash, let file):
+            args = ["--no-optional-locks", "-c", "core.quotepath=false", "show",
+                    "--no-color", "--no-ext-diff", "--format=", "-U3",
+                    "--find-renames", hash, "--", file]
+            // 路径已经在模式里给过了，不能再追加
+            acceptsPathArgument = false
+        }
+
+        if let path, acceptsPathArgument { args += ["--", path] }
+
+        let result = try await executor.run(args, in: root, timeout: 120)
+        guard result.exitCode == 0 else {
+            throw GitError.nonZeroExit(result.exitCode, result.stderr)
+        }
+        return UnifiedDiffParser.parse(result.stdoutText, duration: result.duration)
+    }
+
+    /// 未跟踪文件没有 `git diff` 结果，用 `--no-index` 对着 /dev/null 造一份。
+    public func diffForUntracked(path: String) async throws -> UnifiedDiff {
+        let absolute = root.appendingPathComponent(path).path
+        let result = try await executor.run(
+            ["--no-optional-locks", "-c", "core.quotepath=false", "diff",
+             "--no-color", "--no-ext-diff", "--no-index", "-U3", "--", "/dev/null", absolute],
+            in: root, timeout: 60)
+        // --no-index 有差异时返回 1，不算错误
+        guard result.exitCode == 0 || result.exitCode == 1 else {
+            throw GitError.nonZeroExit(result.exitCode, result.stderr)
+        }
+        return UnifiedDiffParser.parse(result.stdoutText, duration: result.duration)
+    }
+
+    // MARK: - 还原
+
+    /// 还原一组条目。按条目类型分派，避免"删除的文件被 checkout 回来"这种事故。
+    public func discard(entries: [StatusEntry]) async throws -> [String] {
+        var messages: [String] = []
+
+        let untracked = entries.filter { $0.kind == .untracked }
+        let added = entries.filter { $0.kind == .tracked && $0.x == "A" }
+        let modified = entries.filter {
+            $0.kind == .tracked && $0.x != "A" && ($0.hasWorktreeChange || $0.hasIndexChange)
+        }
+
+        if !untracked.isEmpty {
+            // 已经提交过的不动，只清理未跟踪
+            let result = try await executor.run(
+                ["clean", "-f", "-d", "--"] + untracked.map(\.path), in: root, timeout: 300)
+            if result.exitCode != 0 { messages.append(result.stderr) }
+        }
+
+        if !added.isEmpty {
+            let result = try await executor.run(
+                ["rm", "-f", "--"] + added.map(\.path), in: root, timeout: 300)
+            if result.exitCode != 0 { messages.append(result.stderr) }
+        }
+
+        if !modified.isEmpty {
+            let paths = modified.map(\.path)
+            if modified.contains(where: { $0.hasIndexChange }) {
+                _ = try await executor.run(["restore", "--staged", "--"] + paths, in: root, timeout: 300)
+            }
+            let result = try await executor.run(
+                ["restore", "--worktree", "--source=HEAD", "--"] + paths, in: root, timeout: 300)
+            if result.exitCode != 0 {
+                // HEAD 不存在（初始仓库）时退回 checkout
+                let fallback = try await executor.run(["checkout", "--"] + paths, in: root, timeout: 300)
+                if fallback.exitCode != 0 { messages.append(fallback.stderr) }
+            }
+        }
+
+        return messages
+    }
+
+    /// 撤销上一次提交但保留改动（TortoiseGit 的「撤销提交」）
+    public func undoLastCommit() async throws -> GitResult {
+        try await executor.run(["reset", "--soft", "HEAD~1"], in: root, timeout: 60)
+    }
+
+    // MARK: - 同步
+
+    public func fetch(remote: String? = nil, prune: Bool = true) async throws -> GitResult {
+        var args = ["fetch", "--progress"]
+        if prune { args.append("--prune") }
+        if let remote { args.append(remote) } else { args.append("--all") }
+        return try await executor.run(args, in: root, timeout: 600)
+    }
+
+    public func pull(ffOnly: Bool = true, rebase: Bool = false) async throws -> GitResult {
+        var args = ["pull", "--progress"]
+        if ffOnly { args.append("--ff-only") }
+        if rebase { args.append("--rebase") }
+        return try await executor.run(args, in: root, timeout: 600)
+    }
+
+    public func push(branch: String? = nil,
+                     remote: String? = nil,
+                     setUpstream: Bool = false,
+                     force: Bool = false) async throws -> GitResult {
+        var args = ["push", "--progress"]
+        if force { args.append("--force-with-lease") }
+        if setUpstream { args.append("--set-upstream") }
+        if let remote { args.append(remote) }
+        if let branch { args.append(branch) }
+        return try await executor.run(args, in: root, timeout: 600)
+    }
+
+    // MARK: - 分支
+
+    public func branches() async throws -> (local: [String], current: String?) {
+        let result = try await executor.run(
+            ["for-each-ref", "--format=%(refname:short)%09%(HEAD)", "refs/heads"],
+            in: root, timeout: 30)
+        guard result.exitCode == 0 else {
+            throw GitError.nonZeroExit(result.exitCode, result.stderr)
+        }
+        var local: [String] = []
+        var current: String?
+        for line in result.stdoutText.split(separator: "\n") {
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard let name = parts.first.map(String.init), !name.isEmpty else { continue }
+            local.append(name)
+            if parts.count > 1, parts[1] == "*" { current = name }
+        }
+        return (local, current)
+    }
+
+    public func checkout(branch: String, create: Bool = false) async throws -> GitResult {
+        var args = ["checkout"]
+        if create { args.append("-b") }
+        args.append(branch)
+        return try await executor.run(args, in: root, timeout: 120)
+    }
+
+    // MARK: - 配置
+
+    /// 读取仓库级 + 全局级配置（`--list` 会合并，后面的覆盖前面的）
+    public func configList() async throws -> [String: String] {
+        let result = try await executor.run(["config", "--list", "--null"], in: root, timeout: 30)
+        guard result.exitCode == 0 else { return [:] }
+        var values: [String: String] = [:]
+        for token in String(decoding: result.stdout, as: UTF8.self).split(separator: "\u{0}") {
+            // 形如 key\nvalue（--null 用换行分隔键值）
+            let pair = token.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            guard let key = pair.first.map(String.init), !key.isEmpty else { continue }
+            values[key.lowercased()] = pair.count > 1 ? String(pair[1]) : ""
+        }
+        return values
+    }
+
+    public func setConfig(key: String, value: String, global: Bool = false) async throws -> GitResult {
+        var args = ["config"]
+        if global { args.append("--global") }
+        args += [key, value]
+        return try await executor.run(args, in: root, timeout: 30)
+    }
+
+    /// 仓库根路径的简短显示名
+    public var displayName: String { root.lastPathComponent }
+
+    public var executorPath: String {
+        get async { await executor.binaryPath }
+    }
+}

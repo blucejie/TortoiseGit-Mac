@@ -1,0 +1,418 @@
+import SwiftUI
+import TGitKit
+
+/// 提交窗口。布局对齐 TortoiseGit：上方提交信息、左中文件列表、右中差异预览、底部操作条。
+struct CommitView: View {
+    @ObservedObject var session: RepoSession
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var message = ""
+    @State private var amend = false
+    @State private var signOff = false
+    @State private var showDiscardConfirm = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            messagePane
+            Divider()
+            HSplitView {
+                filePane
+                    .frame(minWidth: 280, idealWidth: 340)
+                previewPane
+                    .frame(minWidth: 320)
+            }
+            Divider()
+            actionBar
+        }
+        .frame(minWidth: 900, minHeight: 560)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .task { await session.reload(selectFirst: true) }
+        .alert("确认放弃这些改动？", isPresented: $showDiscardConfirm) {
+            Button("放弃改动", role: .destructive) {
+                Task { await session.discardSelected() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将还原 \(session.checkedEntries.count) 个文件到上次提交的状态。此操作不可撤销，未跟踪文件会被删除。")
+        }
+        .overlay(alignment: .top) { noticeBanner }
+    }
+
+    // MARK: - 提交信息
+
+    private var messagePane: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("提交信息")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Menu {
+                    let history = CommitMessageHistory.recent()
+                    if history.isEmpty {
+                        Text("没有历史记录")
+                    } else {
+                        ForEach(history, id: \.self) { item in
+                            Button(item.components(separatedBy: .newlines).first ?? item) {
+                                message = item
+                            }
+                        }
+                    }
+                } label: {
+                    Label("最近使用", systemImage: "clock.arrow.circlepath")
+                        .font(.system(size: 11))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+
+            TextEditor(text: $message)
+                .font(.system(size: 12.5))
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(Color(nsColor: .textBackgroundColor))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(Color(nsColor: .separatorColor))
+                }
+                .frame(height: 96)
+
+            HStack(spacing: 14) {
+                Toggle("修补上次提交（amend）", isOn: $amend)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11))
+                Toggle("添加 Signed-off-by", isOn: $signOff)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11))
+                Spacer()
+                Text("首行为摘要，空行之后为正文")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(12)
+    }
+
+    // MARK: - 文件列表
+
+    private var filePane: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Button {
+                    session.checkAll(true)
+                } label: {
+                    Image(systemName: "checkmark.square")
+                }
+                .help("全选")
+                Button {
+                    session.checkAll(false)
+                } label: {
+                    Image(systemName: "square")
+                }
+                .help("全不选")
+                Spacer()
+                Text("\(session.checked.count) / \(session.entries.filter { $0.kind != .ignored && !$0.isConflicted }.count) 已勾选")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                Toggle(isOn: $session.includeIgnored) {
+                    Text("显示忽略").font(.system(size: 10.5))
+                }
+                .toggleStyle(.checkbox)
+                .onChange(of: session.includeIgnored) { _, _ in
+                    Task { await session.reload() }
+                }
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+
+            Divider()
+
+            if session.entries.filter({ $0.kind != .ignored }).isEmpty {
+                EmptyStateView(text: "工作区干净",
+                               systemImage: "checkmark.seal",
+                               detail: "没有需要提交的改动")
+            } else {
+                List(selection: $session.selection) {
+                    ForEach(session.groups) { group in
+                        Section {
+                            ForEach(group.entries) { entry in
+                                fileRow(entry)
+                                    .tag(entry.absolutePath)
+                            }
+                        } header: {
+                            HStack(spacing: 6) {
+                                Text(group.title)
+                                Text("(\(group.entries.count))")
+                                    .foregroundStyle(.tertiary)
+                                Spacer()
+                            }
+                            .font(.system(size: 10.5, weight: .semibold))
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
+                .onChange(of: session.selection) { _, newValue in
+                    guard let path = newValue.first,
+                          let entry = session.entries.first(where: { $0.absolutePath == path }) else {
+                        session.clearPreview()
+                        return
+                    }
+                    Task { await session.select(entry: entry) }
+                }
+            }
+        }
+    }
+
+    private func fileRow(_ entry: StatusEntry) -> some View {
+        HStack(spacing: 7) {
+            Toggle(isOn: Binding(
+                get: { session.checked.contains(entry.absolutePath) },
+                set: { session.setChecked($0, for: entry) }
+            )) {
+                EmptyView()
+            }
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .disabled(entry.kind == .ignored)
+
+            Image(nsImage: session.icon(for: entry))
+                .resizable()
+                .frame(width: 15, height: 15)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text((entry.path as NSString).lastPathComponent)
+                    .font(.system(size: 11.5))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if entry.path.contains("/") {
+                    Text((entry.path as NSString).deletingLastPathComponent)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            Text(entry.statusText)
+                .font(.system(size: 9.5))
+                .foregroundStyle(statusColor(entry))
+                .lineLimit(1)
+        }
+        .padding(.vertical, 1)
+        .contextMenu {
+            Button("在 Finder 中显示") { session.revealInFinder(entry) }
+            Button("用默认程序打开") { session.openInEditor(entry) }
+            Divider()
+            if entry.kind == .untracked || entry.hasWorktreeChange {
+                Button("暂存此文件") {
+                    session.setChecked(true, for: entry)
+                    Task { await session.stageSelected() }
+                }
+            }
+            if entry.hasIndexChange {
+                Button("取消暂存此文件") {
+                    session.setChecked(true, for: entry)
+                    Task { await session.unstageSelected() }
+                }
+            }
+        }
+    }
+
+    private func statusColor(_ entry: StatusEntry) -> Color {
+        switch entry.overlayState {
+        case .conflicted: return Color(red: 0.72, green: 0.16, blue: 0.19)
+        case .deleted: return Color(red: 0.72, green: 0.16, blue: 0.19)
+        case .added: return Color(red: 0.11, green: 0.55, blue: 0.24)
+        case .unversioned: return Color(red: 0.16, green: 0.40, blue: 0.68)
+        case .ignored: return .secondary
+        case .external: return Color(red: 0.45, green: 0.28, blue: 0.62)
+        default: return Color(red: 0.80, green: 0.48, blue: 0.10)
+        }
+    }
+
+    // MARK: - 预览
+
+    private var previewPane: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Text(session.previewTitle.isEmpty ? "差异预览" : session.previewTitle)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                if !session.preview.files.isEmpty {
+                    Text("+\(session.preview.totalAdded) −\(session.preview.totalDeleted)")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+
+            Divider()
+
+            DiffRenderedView(diff: session.preview,
+                             showsFileHeaders: false,
+                             emptyText: session.previewTitle.isEmpty ? "选择左侧文件查看差异" : "该文件没有逐行差异")
+        }
+    }
+
+    // MARK: - 底部操作条
+
+    private var actionBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                Task { await session.stageSelected() }
+            } label: {
+                Label("暂存所选", systemImage: "plus.square.on.square")
+            }
+            .disabled(session.phase.isBusy)
+
+            Button {
+                Task { await session.unstageSelected() }
+            } label: {
+                Label("取消暂存", systemImage: "minus.square")
+            }
+            .disabled(session.phase.isBusy)
+
+            Button {
+                showDiscardConfirm = true
+            } label: {
+                Label("还原", systemImage: "arrow.uturn.backward")
+            }
+            .disabled(session.phase.isBusy)
+
+            if session.phase.isBusy {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(session.phase.label)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.leading, 6)
+            }
+
+            Spacer()
+
+            if let snapshot = session.snapshot {
+                Text("\(snapshot.branch ?? "detached") · \(branchState(snapshot))")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+
+            Button("关闭") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+
+            Button {
+                Task {
+                    let ok = await session.commit(message: message,
+                                                  amend: amend,
+                                                  signOff: signOff)
+                    if ok {
+                        CommitMessageHistory.remember(message)
+                        message = ""
+                        amend = false
+                    }
+                }
+            } label: {
+                Text(amend ? "修补提交" : "提交")
+                    .frame(minWidth: 62)
+            }
+            .keyboardShortcut(.defaultAction)
+            .buttonStyle(.borderedProminent)
+            .disabled(session.phase.isBusy || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .controlSize(.regular)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(.bar)
+    }
+
+    private func branchState(_ snapshot: StatusSnapshot) -> String {
+        if snapshot.ahead == 0 && snapshot.behind == 0 { return "与上游同步" }
+        var parts: [String] = []
+        if snapshot.ahead > 0 { parts.append("领先 \(snapshot.ahead)") }
+        if snapshot.behind > 0 { parts.append("落后 \(snapshot.behind)") }
+        return parts.joined(separator: "，")
+    }
+
+    // MARK: - 通知条
+
+    @ViewBuilder
+    private var noticeBanner: some View {
+        if let notice = session.notice {
+            HStack(spacing: 8) {
+                Image(systemName: iconName(notice.level))
+                    .foregroundStyle(iconColor(notice.level))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(notice.text)
+                        .font(.system(size: 11.5, weight: .medium))
+                    if let detail = notice.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                    }
+                }
+                Spacer()
+                Button {
+                    session.dismissNotice()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(.borderless)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.regularMaterial)
+            .overlay(alignment: .bottom) { Divider() }
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .padding(.top, 0)
+        }
+    }
+
+    private func iconName(_ level: RepoSession.Notice.Level) -> String {
+        switch level {
+        case .info: return "info.circle.fill"
+        case .success: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .failure: return "xmark.octagon.fill"
+        }
+    }
+
+    private func iconColor(_ level: RepoSession.Notice.Level) -> Color {
+        switch level {
+        case .info: return .accentColor
+        case .success: return Color(red: 0.11, green: 0.55, blue: 0.24)
+        case .warning: return Color(red: 0.80, green: 0.48, blue: 0.10)
+        case .failure: return Color(red: 0.72, green: 0.16, blue: 0.19)
+        }
+    }
+}
+
+/// 提交信息历史，存在 UserDefaults 里，最多 30 条。
+enum CommitMessageHistory {
+    private static let key = "commitMessageHistory"
+    private static let limit = 30
+
+    static func recent() -> [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+
+    static func remember(_ message: String) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var items = recent().filter { $0 != trimmed }
+        items.insert(trimmed, at: 0)
+        if items.count > limit { items.removeLast(items.count - limit) }
+        UserDefaults.standard.set(items, forKey: key)
+    }
+}

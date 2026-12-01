@@ -1,0 +1,80 @@
+import Foundation
+
+/// 与 TortoiseGitProc 的 `/command:` 动词命名对齐，便于迁移文档与用户习惯。
+public enum TGVerb: String, Sendable, CaseIterable {
+    // 查看
+    case log
+    case diff
+    case diffPrevious = "diffprev"
+    case unified
+    case blame
+    case revisionGraph = "revisiongraph"
+    case repoBrowser = "repobrowser"
+    case properties
+    case reflog
+
+    // 工作区
+    case commit
+    case add
+    case revert
+    case resolve
+    case clean
+    case rename
+    case delete
+    case ignore
+
+    // 远程
+    case pull
+    case push
+    case fetch
+    case sync
+
+    // 分支
+    case switchTo = "switch"
+    case branch
+    case merge
+    case rebase
+    case tag
+    case stash
+    case submodule
+
+    // 补丁 / 仓库
+    case createPatch = "createpatch"
+    case applyPatch = "applypatch"
+    case export
+    case clone
+    case initRepo = "init"
+    case addRepo = "addrepo"
+    case removeRepo = "removerepo"
+
+    // 系统
+    case terminal
+    case refresh
+    case settings
+    case help
+    case about
+
+    /// 诊断动词：由扩展自己处理，不唤起主 App。
+    /// 作用是让用户亲手触发一次心跳写入，用来验证"菜单回调 → 文件写入"这条链路。
+    case selfCheck = "selfcheck"
+
+    public var isDestructive: Bool {
+        switch self {
+        case .revert, .clean, .delete, .removeRepo, .rename, .ignore, .applyPatch:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 只读动词可放宽签名校验；破坏性动词强制校验。
+    public var isReadOnly: Bool {
+        switch self {
+        case .log, .diff, .diffPrevious, .unified, .blame, .revisionGraph, .repoBrowser,
+             .properties, .reflog, .settings, .help, .about, .refresh, .selfCheck:
+            return true
+        default:
+            return false
+        }
+    }
+}
