@@ -29,9 +29,13 @@ final class DialogRouter {
             return
         }
 
-        let relative = paths.map { path -> String in
+        // 右键点在仓库根目录本身时，paths 里就是根目录——不能拿它当过滤条件，
+        // 否则日志窗口会按"仓库名"去过滤，结果是一条都不显示。
+        let rootPath = root.standardizedFileURL.path
+        let relative = paths.compactMap { path -> String? in
             let full = path.standardizedFileURL.path
-            let prefix = root.standardizedFileURL.path + "/"
+            guard full != rootPath else { return nil }
+            let prefix = rootPath + "/"
             return full.hasPrefix(prefix) ? String(full.dropFirst(prefix.count)) : path.lastPathComponent
         }
 

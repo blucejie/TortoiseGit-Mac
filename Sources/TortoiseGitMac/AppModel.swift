@@ -247,8 +247,13 @@ final class AppModel: ObservableObject {
     func handle(url: URL) {
         guard let link = TGLink.parse(url) else {
             append("无法解析的 URL：\(url.absoluteString)", error: true)
+            DispatchJournal.append("失败：URL 解析不了 \(url.absoluteString)", in: channel, source: "APP")
             return
         }
+
+        DispatchJournal.append("收到 verb=\(link.verb.rawValue) 签名=\(link.signature == nil ? "无" : "有") "
+                               + "root=\(link.root?.path ?? "-") 路径数=\(link.paths.count) ts=\(link.timestamp)",
+                               in: channel, source: "APP")
 
         var message = "收到 \(link.verb.rawValue)"
         if let root = link.root { message += "  root=\(root.path)" }
@@ -259,9 +264,12 @@ final class AppModel: ObservableObject {
             if let signer, let signature = link.signature {
                 let ok = signer.verify(payload: link.canonicalPayload(), signature: signature, timestamp: link.timestamp)
                 append(message + "  签名=\(ok ? "有效" : "无效")", error: !ok)
+                DispatchJournal.append("验签 verb=\(link.verb.rawValue) 结果=\(ok ? "有效" : "无效")",
+                                       in: channel, source: "APP")
                 guard ok else { return }
             } else {
                 append(message + "  ⚠️ 无签名（原型期放行）", error: true)
+                DispatchJournal.append("验签 verb=\(link.verb.rawValue) 结果=无签名放行", in: channel, source: "APP")
             }
         } else {
             append(message, error: false)
@@ -295,10 +303,12 @@ final class AppModel: ObservableObject {
             // 其余动词一律落到对应的 TortoiseGit 式对话框
             guard let target = link.root ?? link.paths.first else {
                 append("「\(link.verb.rawValue)」没有指定仓库路径", error: true)
+                DispatchJournal.append("失败：\(link.verb.rawValue) 没有仓库路径", in: channel, source: "APP")
                 return
             }
             let repoRoot = resolveRepoRoot(for: target)
             append("打开「\(verbTitle(link.verb))」：\(repoRoot.path)", error: false)
+            DispatchJournal.append("打开窗口 \(link.verb.rawValue) → \(repoRoot.path)", in: channel, source: "APP")
             DialogRouter.shared.open(verb: link.verb, root: repoRoot, paths: link.paths)
         }
     }

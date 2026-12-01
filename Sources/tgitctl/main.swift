@@ -351,8 +351,21 @@ case "diff":
 case "config":
     let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
     print(describeConfig(target))
+case "dispatch":
+    // 菜单点击链路的落盘日志。加了 `clear` 参数就先清空、便于观察一次干净的重现。
+    let channel = SharedChannel.resolve()
+    if arguments.count > 1, arguments[1] == "clear" {
+        DispatchJournal.clear(in: channel)
+        print("已清空 \(DispatchJournal.url(in: channel).path)")
+    } else {
+        let count = arguments.count > 1 ? (Int(arguments[1]) ?? 40) : 40
+        let lines = DispatchJournal.tail(count, in: channel)
+        print("日志文件：\(DispatchJournal.url(in: channel).path)")
+        print("共 \(lines.count) 条（最多显示 \(count) 条，从旧到新）：")
+        for line in lines { print("  \(line)") }
+    }
 default:
-    print("用法：tgitctl [channel|git|status|index|snapshot|log|diff|heartbeat|registry|menu] <repo> [参数]")
+    print("用法：tgitctl [channel|git|status|index|snapshot|log|diff|config|dispatch|heartbeat|registry|menu] <repo> [参数]")
 }
 
 func describeConfig(_ path: String) -> String {

@@ -36,6 +36,10 @@ final class FinderSync: FIFinderSync {
 
     private var pollTimer: DispatchSourceTimer?
 
+    /// 菜单动作表。`NSMenuItem` 跨进程交给 Finder 时只有 plist 类型能活下来，
+    /// 所以除了 representedObject 里的字典，这里还留一份按 tag 索引的兜底。
+    private let menuFactory = MenuFactory()
+
     override init() {
         super.init()
         registerBadges()
@@ -43,7 +47,12 @@ final class FinderSync: FIFinderSync {
         startObserving()
         startPolling()
         log("扩展已加载，通道=\(channel.tier.rawValue)，仓库数=\(repoRoots.count)，角标=\(badgeCount)")
+        DispatchJournal.append("扩展启动 pid=\(ProcessInfo.processInfo.processIdentifier) "
+                               + "通道=\(channel.tier.rawValue) 仓库=\(repoRoots.count) "
+                               + "角标=\(badgeCount) 密钥=\(hasSigningKey ? "有" : "无")",
+                               in: channel, source: "EXT")
         writeHeartbeat()
+        pollSelfTestFlag(delay: 1.0)
     }
 
     deinit {
@@ -126,6 +135,7 @@ final class FinderSync: FIFinderSync {
         timer.schedule(deadline: .now() + 1.5, repeating: 1.5)
         timer.setEventHandler { [weak self] in
             self?.refreshTrackedBadges(force: false)
+            self?.pollSelfTestFlag()
         }
         timer.resume()
         pollTimer = timer
@@ -206,22 +216,68 @@ final class FinderSync: FIFinderSync {
                                   repoRoot: root,
                                   menuKind: menuKind)
 
-        return MenuBuilder.build(context: context,
-                                 target: self,
-                                 action: #selector(dispatch(_:)))
+        let menu = menuFactory.build(context: context,
+                                     target: self,
+                                     action: #selector(dispatch(_:)))
+
+        // 右键菜单是用户唯一能触发的入口，它的构建结果必须留痕，
+        // 否则「菜单里没有这一项」和「点了没反应」从外部看起来一样。
+        //
+        // 但这段写在 Finder **同步等待**菜单返回的路径上，所以必须异步落盘：
+        // 菜单构建本身依然零 IO，删掉这行不会影响任何功能，它只服务于诊断。
+        let kindName = Self.name(of: menuKind)
+        let selectionCount = selection.count
+        let repoName = root?.lastPathComponent ?? "无"
+        let topLevelCount = menu.items.count
+        let channelSnapshot = channel
+        DispatchQueue.global(qos: .utility).async {
+            DispatchJournal.append("构建菜单 kind=\(kindName) 选中=\(selectionCount) "
+                                   + "仓库=\(repoName) 顶层项=\(topLevelCount)",
+                                   in: channelSnapshot, source: "EXT")
+        }
+        return menu
+    }
+
+    private static func name(of kind: FIMenuKind) -> String {
+        switch kind {
+        case .contextualMenuForItems: return "items"
+        case .contextualMenuForContainer: return "container"
+        case .contextualMenuForSidebar: return "sidebar"
+        case .toolbarItemMenu: return "toolbar"
+        @unknown default: return "unknown"
+        }
     }
 
     // MARK: - 动作
 
     @objc private func dispatch(_ sender: NSMenuItem) {
-        guard let action = sender.representedObject as? MenuAction else { return }
+        // 先按标准通道还原，再用 tag 兜底：两条通道任意一条活着就能走通。
+        // 实测（macOS 14.6）：Finder 交回来的菜单项上 representedObject 是空的，
+        // 只有 tag 活下来——所以 tag 才是真正在跑的那条路，不能当备份看待。
+        var action = MenuFactory.decode(sender.representedObject)
+        var channelUsed = "载荷"
+        if action == nil {
+            action = menuFactory.action(forTag: sender.tag)
+            let objectType = sender.representedObject.map { String(describing: type(of: $0)) } ?? "nil"
+            channelUsed = "tag(载荷类型=\(objectType))"
+        }
+        guard let action else {
+            DispatchJournal.append("失败：动作无法还原 title=「\(sender.title)」 "
+                                   + "tag=\(sender.tag) object=\(String(describing: sender.representedObject))",
+                                   in: channel, source: "EXT")
+            log("动作无法还原：\(sender.title)")
+            return
+        }
 
         // 诊断动词在扩展内部闭环，不走 URL：它的唯一目的是证明"菜单回调活着"。
         if action.verb == .selfCheck {
             selfCheckCount += 1
             writeHeartbeat()
             refreshTrackedBadges(force: true)
-            log("自检触发 #\(selfCheckCount)：pid=\(ProcessInfo.processInfo.processIdentifier) 仓库=\(repoRoots.count) 角标=\(badgeCount) 密钥=\(hasSigningKey ? "有" : "无")")
+            log("自检触发 #\(selfCheckCount)")
+            DispatchJournal.append("自检 #\(selfCheckCount) pid=\(ProcessInfo.processInfo.processIdentifier) "
+                                   + "仓库=\(repoRoots.count) 角标=\(badgeCount) 密钥=\(hasSigningKey ? "有" : "无")",
+                                   in: channel, source: "EXT")
             return
         }
 
@@ -229,17 +285,105 @@ final class FinderSync: FIFinderSync {
         if let signer { link = link.signed(with: signer) }
         guard let url = link.url() else {
             log("构造 URL 失败：\(action.verb.rawValue)")
+            DispatchJournal.append("失败：URL 构造不出 verb=\(action.verb.rawValue)", in: channel, source: "EXT")
             return
         }
 
-        log("派发 \(action.verb.rawValue) → \(url.absoluteString)")
         // 沙盒扩展不能直接开文件给别的 App，但打开自定义 scheme 是允许的。
         // 所有动作一律转交主 App，扩展自己不做任何写操作。
-        NSWorkspace.shared.open(url)
+        let accepted = NSWorkspace.shared.open(url)
+        log("派发 \(action.verb.rawValue) → \(url.absoluteString) accepted=\(accepted)")
+        DispatchJournal.append("派发 verb=\(action.verb.rawValue) 通道=\(channelUsed) "
+                               + "签名=\(link.signature == nil ? "无" : "有") "
+                               + "系统接受=\(accepted) url=\(url.absoluteString)",
+                               in: channel, source: "EXT")
+    }
+
+    // MARK: - 菜单自检
+    //
+    // 右键菜单的点击不可自动化（要辅助功能权限去点 UI），
+    // 但整条链路里**唯一不受我们控制的一环只有"Finder 把点击交给扩展"**。
+    // 其余每一环都能在这里跑一遍真实代码：
+    //   构建菜单 → 归档（Finder 就是这么把菜单拿走的）→ 解档 → 还原动作 → 唤起主 App
+    //
+    // 通过一个标志文件触发，跑完即删，正常运行永远不会碰它。
+
+    private var selfTestFlagURL: URL {
+        channel.badgeCacheDirectory.appendingPathComponent("menu-selftest.flag")
+    }
+
+    /// 主 App 的「运行菜单自检」按钮只是 touch 一个标志文件，
+    /// 扩展在轮询里发现它就跑一次自检——不依赖通知，也不需要重启扩展。
+    private func pollSelfTestFlag(delay: TimeInterval = 0) {
+        guard FileManager.default.fileExists(atPath: selfTestFlagURL.path) else { return }
+        try? FileManager.default.removeItem(at: selfTestFlagURL)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.runMenuSelfTest()
+        }
+    }
+
+    private func runMenuSelfTest() {
+        guard let root = repoRoots.first else {
+            DispatchJournal.append("自检：没有注册仓库，跳过", in: channel, source: "EXT")
+            return
+        }
+        let repoURL = URL(fileURLWithPath: root, isDirectory: true)
+        let context = MenuContext(selection: [],
+                                  target: repoURL,
+                                  repoRoot: repoURL,
+                                  menuKind: .contextualMenuForContainer)
+        let menu = menuFactory.build(context: context,
+                                     target: self,
+                                     action: #selector(dispatch(_:)))
+
+        var targetItem: NSMenuItem?
+        var archiveNote = "归档失败"
+        do {
+            let data = try NSKeyedArchiver.archivedData(withRootObject: menu,
+                                                        requiringSecureCoding: false)
+            let unarchiver = try NSKeyedUnarchiver(forReadingFrom: data)
+            unarchiver.requiresSecureCoding = false
+            if let restored = unarchiver.decodeObject(of: NSMenu.self,
+                                                      forKey: NSKeyedArchiveRootObjectKey) {
+                archiveNote = "归档成功(\(data.count) 字节)"
+                targetItem = Self.findItem(titled: "提交…", in: restored)
+            }
+        } catch {
+            archiveNote = "归档抛错：\(error)"
+        }
+
+        guard let item = targetItem ?? Self.findItem(titled: "提交…", in: menu) else {
+            DispatchJournal.append("自检：\(archiveNote)，但找不到「提交…」菜单项", in: channel, source: "EXT")
+            return
+        }
+
+        let decoded = MenuFactory.decode(item.representedObject)
+        let byTag = menuFactory.action(forTag: item.tag)
+        DispatchJournal.append("自检：\(archiveNote)；解档后 tag=\(item.tag) "
+                               + "载荷还原=\(decoded.map { "\($0.verb.rawValue)@\($0.root?.lastPathComponent ?? "-")" } ?? "失败") "
+                               + "tag兜底=\(byTag.map { $0.verb.rawValue } ?? "无") "
+                               + "顶层项=\(menu.items.count)",
+                               in: channel, source: "EXT")
+
+        guard decoded != nil || byTag != nil else {
+            DispatchJournal.append("自检结论：动作不可还原——右键菜单必然点了没反应", in: channel, source: "EXT")
+            return
+        }
+        DispatchJournal.append("自检结论：动作可还原，开始真实派发", in: channel, source: "EXT")
+        dispatch(item)
+    }
+
+    private static func findItem(titled title: String, in menu: NSMenu) -> NSMenuItem? {
+        for item in menu.items {
+            if item.title == title { return item }
+            if let submenu = item.submenu, let found = findItem(titled: title, in: submenu) {
+                return found
+            }
+        }
+        return nil
     }
 
     // MARK: - 角标
-
     private func track(_ url: URL) {
         guard !trackedSet.contains(url) else { return }
         guard tracked.count < Self.trackedLimit else { return }

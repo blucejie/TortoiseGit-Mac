@@ -110,4 +110,9 @@ public enum MenuCatalog {
 
     /// 子菜单标题
     public static let submenuTitle = "TortoiseGit"
+
+    /// 展开后的全部条目（顶层 + 各分组）。用于完整性校验与文档生成。
+    public static var allEntries: [MenuEntry] {
+        topLevel + groups.flatMap(\.entries)
+    }
 }

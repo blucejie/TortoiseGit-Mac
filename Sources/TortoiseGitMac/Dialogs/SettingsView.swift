@@ -102,6 +102,59 @@ final class SettingsSession: ObservableObject {
     func openExtensionManagement() {
         FIFinderSyncController.showExtensionManagementInterface()
     }
+
+    // MARK: - 诊断
+
+    @Published private(set) var journalLines: [String] = []
+    @Published var diagnosticsNote: String?
+
+    var journalPath: String { DispatchJournal.url(in: channel).path }
+
+    func refreshJournal() {
+        journalLines = DispatchJournal.tail(60, in: channel)
+    }
+
+    func clearJournal() {
+        DispatchJournal.clear(in: channel)
+        refreshJournal()
+        diagnosticsNote = "日志已清空。"
+    }
+
+    func revealJournalInFinder() {
+        let url = DispatchJournal.url(in: channel)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            diagnosticsNote = "还没有日志文件：说明扩展从未被拉起、也从未有过菜单点击。"
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// 菜单自检：写一个标志文件，扩展的轮询（1.5 秒）会看到它并跑一遍真实链路。
+    ///
+    /// 为什么不直接调扩展：扩展是独立进程，宿主 App 没有它的引用。
+    /// 标志文件走的是我们已经验证过的 App Group 通道，比 distributed notification 可靠。
+    func requestMenuSelfTest() {
+        refreshJournal()
+        let flag = channel.badgeCacheDirectory.appendingPathComponent("menu-selftest.flag")
+        do {
+            try Data().write(to: flag, options: .atomic)
+        } catch {
+            diagnosticsNote = "写标志文件失败：\(error.localizedDescription)"
+            return
+        }
+        diagnosticsNote = "已请求自检，最多等 4 秒。若日志里没有新增记录，说明扩展没在运行（去「Finder 扩展」页确认状态）。"
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self else { return }
+            self.refreshJournal()
+            let fresh = self.journalLines.suffix(4).contains { $0.contains("自检") }
+            if fresh {
+                self.diagnosticsNote = "自检已完成：链路正常，末尾可在日志里看到派发与打开窗口的记录。"
+            } else {
+                self.diagnosticsNote = "4 秒内没有自检记录：扩展可能没在运行，请打开一个已注册仓库的访达窗口后再试。"
+            }
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -113,6 +166,7 @@ struct SettingsView: View {
         case identity = "身份"
         case repos = "仓库"
         case extensionState = "Finder 扩展"
+        case diagnostics = "诊断"
         case about = "关于"
         var id: String { rawValue }
         var symbol: String {
@@ -120,6 +174,7 @@ struct SettingsView: View {
             case .identity: return "person.crop.circle"
             case .repos: return "folder"
             case .extensionState: return "puzzlepiece.extension"
+            case .diagnostics: return "stethoscope"
             case .about: return "info.circle"
             }
         }
@@ -181,6 +236,7 @@ struct SettingsView: View {
         case .identity: identityPane
         case .repos: reposPane
         case .extensionState: extensionPane
+        case .diagnostics: diagnosticsPane
         case .about: aboutPane
         }
     }
@@ -376,6 +432,76 @@ struct SettingsView: View {
                 .foregroundStyle(color)
             Spacer()
         }
+    }
+
+    private var diagnosticsPane: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("右键菜单链路诊断")
+                .font(.system(size: 13, weight: .semibold))
+            Text("右键菜单的点击发生在扩展进程里，窗口却开在主 App 里，中间隔着两道系统边界。任何一道断了，你看到的现象都一样：点了没反应。这里的日志把两端的每一步都记了下来。")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Button("运行菜单自检") { session.requestMenuSelfTest() }
+                Button("刷新") { session.refreshJournal() }
+                Button("清空") { session.clearJournal() }
+                Button("在访达中显示") { session.revealJournalInFinder() }
+            }
+            .controlSize(.small)
+
+            if let note = session.diagnosticsNote {
+                Text(note)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
+            HStack(spacing: 6) {
+                Text("派发日志")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(session.journalPath)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                Spacer()
+                Text("\(session.journalLines.count) 条")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            }
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(session.journalLines.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(line.contains("失败") || line.contains("抛错")
+                                             ? Color(red: 0.72, green: 0.16, blue: 0.19)
+                                             : Color.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if session.journalLines.isEmpty {
+                        Text("（还没有记录）")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(6)
+            }
+            .frame(minHeight: 170)
+            .background(RoundedRectangle(cornerRadius: 6)
+                .fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { session.refreshJournal() }
     }
 
     private var aboutPane: some View {
