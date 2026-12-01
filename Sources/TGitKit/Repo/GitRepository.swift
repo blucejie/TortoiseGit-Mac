@@ -8,7 +8,8 @@ import TGitCore
 /// 但这正是我们想要的门槛：TortoiseGit 的菜单背后就是一组固定的 git 动作。
 public actor GitRepository {
     public let root: URL
-    private let executor: GitExecutor
+    /// 同一个模块内的扩展（+History / +Branch …）需要直接下发命令，故不设 private。
+    let executor: GitExecutor
 
     public init(root: URL, executor: GitExecutor) {
         self.root = root.resolvingSymlinksInPath().standardizedFileURL
@@ -16,6 +17,15 @@ public actor GitRepository {
     }
 
     // MARK: - 状态
+
+    /// 直接下发一条 git 命令。
+    ///
+    /// 仅用于界面里的零散动作（重置、拣选等），复杂流程仍然在下面加专用方法：
+    /// 让调用点尽可能少地出现裸参数，是这个门面存在的意义。
+    @discardableResult
+    public func runRawGit(_ arguments: [String], timeout: TimeInterval = 60) async throws -> GitResult {
+        try await executor.run(arguments, in: root, timeout: timeout)
+    }
 
     public func status(includeIgnored: Bool = true) async throws -> StatusSnapshot {
         let started = Date()

@@ -16,6 +16,12 @@ enum GitService {
         return GitRepository(root: root, executor: executor)
     }
 
+    /// 不绑定仓库的操作入口（克隆、初始化、应用补丁）。
+    static var workspace: GitWorkspace? {
+        guard let executor else { return nil }
+        return GitWorkspace(executor: executor)
+    }
+
     /// 从一个可能是子目录的路径找到仓库根。
     static func resolveRepositoryRoot(startingAt url: URL) async -> URL? {
         guard let executor else { return nil }

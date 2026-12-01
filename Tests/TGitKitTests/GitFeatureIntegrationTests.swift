@@ -1,0 +1,338 @@
+import XCTest
+@testable import TGitKit
+import TGitCore
+
+/// 新增功能的真实 git 集成测试。
+///
+/// 覆盖 Blame、树浏览、引用日志、分支/标签、储藏、合并冲突、忽略、补丁、清理。
+/// 这些动作的正确性完全取决于 git 本身的行为，mock 没有意义。
+final class GitFeatureIntegrationTests: XCTestCase {
+
+    private var root: URL!
+    private var repository: GitRepository!
+    private var executor: GitExecutor!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        guard let executor = GitExecutor() else {
+            throw XCTSkip("本机找不到 git，跳过集成测试")
+        }
+        self.executor = executor
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tgit-feature-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        _ = try await executor.run(["init", "-q", "-b", "main", root.path])
+        _ = try await executor.run(["config", "user.name", "测试用户"], in: root)
+        _ = try await executor.run(["config", "user.email", "test@example.com"], in: root)
+        _ = try await executor.run(["config", "commit.gpgsign", "false"], in: root)
+        repository = GitRepository(root: root, executor: executor)
+    }
+
+    override func tearDown() async throws {
+        if let root { try? FileManager.default.removeItem(at: root) }
+        try await super.tearDown()
+    }
+
+    @discardableResult
+    private func write(_ content: String, to name: String) throws -> URL {
+        let url = root.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try content.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    private func commitAll(_ message: String) async throws {
+        _ = try await executor.run(["add", "-A"], in: root)
+        let result = try await executor.runWithStdin(["commit", "-F", "-"], input: message, in: root)
+        XCTAssertEqual(result.exitCode, 0, "提交失败：\(result.stderr)")
+    }
+
+    // MARK: - Blame
+
+    func testBlameReportsAuthorsPerLine() async throws {
+        try write("one\ntwo\n", to: "a.txt")
+        try await commitAll("初始")
+        try write("one\ntwo\nthree\n", to: "a.txt")
+        try await commitAll("第三行")
+
+        let lines = try await repository.blame(path: "a.txt")
+        XCTAssertEqual(lines.count, 3)
+        XCTAssertEqual(lines.map(\.content), ["one", "two", "three"])
+        XCTAssertEqual(lines[0].author, "测试用户")
+        // 前两行来自第一次提交，第三行来自第二次
+        XCTAssertNotEqual(lines[0].sha, lines[2].sha)
+    }
+
+    func testBlameOfUntrackedFileReturnsEmpty() async throws {
+        try write("x\n", to: "untracked.txt")
+        let lines = try await repository.blame(path: "untracked.txt")
+        XCTAssertTrue(lines.isEmpty)
+    }
+
+    // MARK: - 树 / 引用日志
+
+    func testTreeListsDirectoriesAndFiles() async throws {
+        try write("a\n", to: "src/a.txt")
+        try write("b\n", to: "README.md")
+        try await commitAll("初始")
+
+        let top = try await repository.tree(at: "HEAD")
+        XCTAssertEqual(top.count, 2)
+        XCTAssertTrue(top[0].isDirectory)
+        XCTAssertEqual(top[0].name, "src")
+
+        let inside = try await repository.tree(at: "HEAD", path: "src")
+        XCTAssertEqual(inside.count, 1)
+        XCTAssertEqual(inside[0].path, "src/a.txt")
+        XCTAssertFalse(inside[0].isDirectory)
+
+        let data = try await repository.file(at: "HEAD", path: "README.md")
+        XCTAssertEqual(String(decoding: data ?? Data(), as: UTF8.self), "b\n")
+    }
+
+    func testReflogRecordsCommits() async throws {
+        try write("a\n", to: "a.txt")
+        try await commitAll("第一次")
+        try write("a\nb\n", to: "a.txt")
+        try await commitAll("第二次")
+
+        let entries = try await repository.reflogWithDates(limit: 20)
+        XCTAssertGreaterThanOrEqual(entries.count, 2)
+        XCTAssertTrue(entries.contains { $0.action.contains("第二次") })
+    }
+
+    // MARK: - 分支 / 标签
+
+    func testBranchLifecycle() async throws {
+        try write("a\n", to: "a.txt")
+        try await commitAll("初始")
+
+        let created = try await repository.createBranch("feature", at: "HEAD")
+        XCTAssertEqual(created.exitCode, 0, created.stderr)
+
+        var branches = try await repository.branchesDetailed()
+        XCTAssertTrue(branches.contains { $0.name == "feature" && !$0.isCurrent })
+        let current = await repository.currentBranch()
+        XCTAssertEqual(current, "main")
+
+        let renamed = try await repository.renameBranch(from: "feature", to: "feature2")
+        XCTAssertEqual(renamed.exitCode, 0, renamed.stderr)
+        branches = try await repository.branchesDetailed()
+        XCTAssertTrue(branches.contains { $0.name == "feature2" })
+
+        let deleted = try await repository.deleteBranch("feature2")
+        XCTAssertEqual(deleted.exitCode, 0, deleted.stderr)
+        branches = try await repository.branchesDetailed()
+        XCTAssertFalse(branches.contains { $0.name == "feature2" })
+    }
+
+    func testTagLifecycleAnnotatedAndLightweight() async throws {
+        try write("a\n", to: "a.txt")
+        try await commitAll("初始")
+
+        let lightweight = try await repository.createTag("light", message: nil, at: "HEAD")
+        XCTAssertEqual(lightweight.exitCode, 0, lightweight.stderr)
+        let annotated = try await repository.createTag("v1.0", message: "第一个版本", at: "HEAD")
+        XCTAssertEqual(annotated.exitCode, 0, annotated.stderr)
+
+        let tags = try await repository.tagsDetailed()
+        XCTAssertEqual(tags.count, 2)
+        XCTAssertTrue(tags.first { $0.name == "v1.0" }?.isAnnotated == true)
+        XCTAssertFalse(tags.first { $0.name == "light" }?.isAnnotated == true)
+
+        _ = try await repository.deleteTag("light")
+        let after = try await repository.tagsDetailed()
+        XCTAssertEqual(after.count, 1)
+    }
+
+    // MARK: - 储藏
+
+    func testStashPushApplyAndDrop() async throws {
+        try write("base\n", to: "a.txt")
+        try await commitAll("初始")
+        try write("base\nworking\n", to: "a.txt")
+
+        let pushed = try await repository.stashPush(message: "临时改动", includeUntracked: false)
+        XCTAssertEqual(pushed.exitCode, 0, pushed.stderr)
+
+        var stashes = try await repository.stashes()
+        XCTAssertEqual(stashes.count, 1)
+        XCTAssertTrue(stashes[0].message.contains("临时改动") || stashes[0].message.contains("WIP"))
+
+        // 储藏后工作区应该干净
+        let clean = try await repository.status(includeIgnored: false)
+        XCTAssertTrue(clean.entries.filter { $0.kind == .tracked }.isEmpty)
+
+        let applied = try await repository.stashApply(index: 0, pop: true)
+        XCTAssertEqual(applied.exitCode, 0, applied.stderr)
+        let restored = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        XCTAssertTrue(restored.contains("a.txt"))
+        let text = try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8)
+        XCTAssertTrue(text.contains("working"))
+
+        stashes = try await repository.stashes()
+        XCTAssertTrue(stashes.isEmpty)
+    }
+
+    func testStashDiffShowsChanges() async throws {
+        try write("base\n", to: "a.txt")
+        try await commitAll("初始")
+        try write("base\nchanged\n", to: "a.txt")
+        _ = try await repository.stashPush(message: "改动", includeUntracked: false)
+
+        let diff = try await repository.stashDiff(index: 0)
+        XCTAssertFalse(diff.files.isEmpty)
+        XCTAssertGreaterThan(diff.totalAdded, 0)
+    }
+
+    // MARK: - 合并冲突与解决
+
+    func testMergeConflictSidesAndResolve() async throws {
+        try write("value = 1\n", to: "conflict.txt")
+        try await commitAll("初始")
+
+        _ = try await repository.createBranch("other", at: "HEAD", checkout: false)
+        _ = try await repository.checkout(reference: "other", detachIfCommit: false)
+        try write("value = 2\n", to: "conflict.txt")
+        try await commitAll("分支改动")
+
+        _ = try await repository.checkout(reference: "main", detachIfCommit: false)
+        try write("value = 3\n", to: "conflict.txt")
+        try await commitAll("主分支改动")
+
+        let merged = try await repository.merge("other")
+        XCTAssertNotEqual(merged.exitCode, 0, "应当产生冲突")
+        let operation = await repository.operationInProgress()
+        XCTAssertNotNil(operation)
+
+        let snapshot = try await repository.status(includeIgnored: false)
+        XCTAssertEqual(snapshot.conflicted.count, 1)
+
+        let sides = try await repository.conflictSides(path: "conflict.txt")
+        XCTAssertEqual(sides.ours, "value = 3\n")
+        XCTAssertEqual(sides.theirs, "value = 2\n")
+        XCTAssertEqual(sides.base, "value = 1\n")
+        XCTAssertTrue(sides.working.contains("<<<<<<<"))
+
+        let resolved = try await repository.resolveConflict(path: "conflict.txt",
+                                                            contents: "value = 0\n")
+        XCTAssertEqual(resolved.exitCode, 0, resolved.stderr)
+
+        let after = try await repository.status(includeIgnored: false)
+        XCTAssertTrue(after.conflicted.isEmpty)
+        let text = try String(contentsOf: root.appendingPathComponent("conflict.txt"), encoding: .utf8)
+        XCTAssertEqual(text, "value = 0\n")
+    }
+
+    // MARK: - 属性 / 忽略 / 补丁 / 清理
+
+    func testPropertiesIncludeSizeAndIndex() async throws {
+        try write("hello\nworld\n", to: "a.txt")
+        try await commitAll("初始")
+
+        let items = await repository.properties(of: "a.txt")
+        let keys = items.map(\.key)
+        XCTAssertTrue(keys.contains("大小"))
+        XCTAssertTrue(keys.contains("行数"))
+        XCTAssertTrue(keys.contains("对象哈希"))
+        XCTAssertEqual(items.first { $0.key == "行数" }?.value, "3")
+    }
+
+    func testIgnoreWritesRuleAndUntracks() async throws {
+        try write("log\n", to: "debug.txt")
+        try await commitAll("跟踪它")
+        // 只有改动过的已跟踪文件才会出现在 status 里，这里制造一处改动
+        try write("log\nmore\n", to: "debug.txt")
+        try write("untracked\n", to: "other.txt")
+
+        let snapshot = try await repository.status(includeIgnored: false)
+        let entries = snapshot.entries.filter { $0.path == "debug.txt" || $0.path == "other.txt" }
+        XCTAssertEqual(entries.count, 2)
+
+        let messages = try await repository.ignore(entries: entries)
+        XCTAssertTrue(messages.isEmpty, messages.joined())
+
+        let gitignore = try String(contentsOf: root.appendingPathComponent(".gitignore"), encoding: .utf8)
+        XCTAssertTrue(gitignore.contains("/debug.txt"))
+        XCTAssertTrue(gitignore.contains("/other.txt"))
+
+        // 已跟踪文件被移除索引后，状态变成"已暂存删除"（x == D）；
+        // 工作区里那个文件随后会被 .gitignore 当成忽略项。
+        let after = try await repository.status(includeIgnored: true)
+        let debug = after.entries.first { $0.path == "debug.txt" }
+        XCTAssertTrue(debug == nil || debug?.x == "D" || debug?.kind == .ignored,
+                      "debug.txt 应当已不在索引里：\(String(describing: debug))")
+    }
+
+    func testCreatePatchIsNotEmptyAndApplies() async throws {
+        try write("base\n", to: "a.txt")
+        try await commitAll("初始")
+        try write("base\nmore\n", to: "a.txt")
+
+        let data = try await repository.createPatch()
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(text.contains("+base") || text.contains("+more"))
+        XCTAssertTrue(text.hasPrefix("diff --git"))
+
+        let patchURL = root.appendingPathComponent("changes.patch")
+        try data.write(to: patchURL)
+        // 还原工作区后用补丁恢复
+        _ = try await repository.runRawGit(["checkout", "--", "a.txt"])
+        let workspace = GitWorkspace(executor: executor)
+        let applied = try await workspace.applyPatch(patchURL, in: root)
+        XCTAssertEqual(applied.exitCode, 0, applied.stderr)
+        let restored = try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8)
+        XCTAssertTrue(restored.contains("more"))
+    }
+
+    func testCleanUntrackedDryRunListsFiles() async throws {
+        try write("a\n", to: "tracked.txt")
+        try await commitAll("初始")
+        try write("junk\n", to: "junk.txt")
+
+        let dry = try await repository.cleanUntracked(dryRun: true)
+        XCTAssertTrue(dry.removed.contains("junk.txt"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("junk.txt").path))
+
+        let real = try await repository.cleanUntracked()
+        XCTAssertEqual(real.result.exitCode, 0, real.result.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("junk.txt").path))
+    }
+
+    func testInteractiveRebaseSquashesCommits() async throws {
+        try write("a\n", to: "a.txt")
+        try await commitAll("第一个")
+        try write("a\nb\n", to: "a.txt")
+        try await commitAll("第二个")
+        try write("a\nb\nc\n", to: "a.txt")
+        try await commitAll("第三个")
+
+        let steps = try await repository.rebaseCandidates(base: "HEAD~2")
+        XCTAssertEqual(steps.count, 2)
+        var plan = steps
+        plan[1].action = .squash
+
+        let result = try await repository.interactiveRebase(base: "HEAD~2", steps: plan)
+        XCTAssertEqual(result.exitCode, 0, result.stderr + result.stdoutText)
+
+        let log = try await repository.log(limit: 10)
+        XCTAssertEqual(log.commits.count, 2, "压缩后应只剩两个提交")
+    }
+}
+
+extension GitFeatureIntegrationTests {
+    /// 干净（无改动）的已跟踪文件也必须走 `git rm`，不能被当成未跟踪直接扔废纸篓。
+    func testDeleteTrackedFileUsesGitRm() async throws {
+        try write("content\n", to: "victim.txt")
+        try await commitAll("加入文件")
+
+        let messages = try await repository.deletePaths(["victim.txt"])
+        XCTAssertTrue(messages.isEmpty, messages.joined())
+
+        let snapshot = try await repository.status(includeIgnored: false)
+        let entry = snapshot.entries.first { $0.path == "victim.txt" }
+        XCTAssertEqual(entry?.x, "D", "应当记为已暂存删除")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("victim.txt").path))
+    }
+}

@@ -17,5 +17,8 @@ Packages/*/.build/
 # 生成的工程（由 xcodegen 生成，Phase 0 暂不入库）
 TortoiseGitMac.xcodeproj/
 
+# 分发产物
+dist/
+
 # 运行时
 *.log

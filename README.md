@@ -1,0 +1,91 @@
+# TortoiseGit Mac
+
+把 Windows 上 TortoiseGit 的使用方式搬到 macOS 的 Finder：
+
+- **Finder 角标**：九种状态（冲突 / 删除 / 修改 / 新增 / 未跟踪 / 忽略 / 只读 / 子模块 / 正常）
+- **Finder 右键菜单**：40+ 个动作，分组与顺序对齐 TortoiseGit
+- **原生对话框**：提交、日志、差异、同步、还原、设置、Blame、版本图、引用日志、仓库浏览器、分支、标签、合并、变基、储藏、子模块、补丁、导出、克隆、冲突解决
+
+整个项目零外部依赖，用 SwiftPM + 脚本组装 `.app` / `.appex`，不需要 Xcode 工程。
+
+## 快速开始
+
+```bash
+make doctor     # 环境自检（工具链 / 签名证书 / git）
+make build      # 构建 build/TortoiseGitMac.app
+make install    # 安装到 ~/Applications 并注册 Finder 扩展
+make test-all   # 单元测试 + 真实 git 集成测试
+```
+
+安装后需要手动做一件事：**系统设置 → 通用 → 登录项与扩展 → 访达扩展 → 勾选 TortoiseGit Finder 扩展**。
+macOS 不允许程序代用户启用扩展。
+
+## 架构
+
+```
+FinderSync 扩展（沙盒）             主 App（不沙盒）
+├─ 读 mmap 角标索引（只读）          ├─ 唯一跑 git 的地方（StatusEngine / GitRepository）
+├─ 右键菜单 → 签名 URL             ├─ 写角标索引
+└─ 绝不 fork git                   └─ 所有对话框
+        │                                  ▲
+        └── tortoisegit://verb?root=… ─────┘
+```
+
+三条关键约束：
+
+1. **扩展是沙盒的，主 App 不是**。沙盒里 fork git 会被直接拒绝，所以状态计算全在主 App。
+2. **一个文件只能有一个角标**。装了其他同步工具时可能互相覆盖，这是系统限制。
+3. **File Provider 目录（iCloud 云盘 / Dropbox / OneDrive）不显示第三方角标**，检测到会提示。
+
+## 菜单与功能对照
+
+完整对照表见 [docs/feature-matrix.md](docs/feature-matrix.md)。
+
+常用动词（与 TortoiseGitProc 的 `/command:` 命名一致）：
+
+| 动词 | 窗口 |
+| --- | --- |
+| `commit` | 提交（分组勾选、自动暂存、修补上次提交） |
+| `log` / `revisiongraph` | 日志 / 版本图（泳道算法绘制） |
+| `diff` / `diffprev` / `unified` | 差异（内置统一差异渲染） |
+| `blame` | 逐行归属（按作者着色、可过滤） |
+| `reflog` | 引用日志（可重置到任意记录） |
+| `repobrowser` | 仓库浏览器（任意提交的树 + 文件预览 + 导出） |
+| `properties` | 属性（磁盘 / 内容 / 索引 / 最近提交 / 属性 / 忽略规则） |
+| `branch` / `switch` | 分支管理（创建 / 切换 / 删除 / 重命名 / 设置上游） |
+| `tag` | 标签（轻量 / 附注、推送、删除本地与远程） |
+| `merge` | 合并（--no-ff / --squash、冲突提示、中止） |
+| `rebase` | 变基（普通 + 交互式：保留 / 压缩 / 丢弃 / 改写信息） |
+| `stash` | 储藏（推送 / 应用 / 弹出 / 删除 / 预览差异） |
+| `submodule` | 子模块（添加 / 更新 / 同步 / 反初始化） |
+| `createpatch` / `applypatch` | 补丁（git apply / git am / 三方合并） |
+| `export` | 导出（zip / tar） |
+| `clone` | 克隆（分支 / 深度 / 子模块 / 裸仓库） |
+| `init` | 创建仓库 |
+| `resolve` | 冲突解决（逐块采用我方 / 对方 / 两者，三方对比，结果预览） |
+| `ignore` | 忽略（写 .gitignore，已跟踪的自动 `rm --cached`） |
+| `clean` | 清理（先预演再删除） |
+| `rename` / `delete` | 重命名（`git mv`）/ 删除（入废纸篓或仅取消跟踪） |
+
+## 调试
+
+```bash
+tgitctl snapshot ~/repo        # 结构化状态
+tgitctl graph ~/repo 20        # 版本图（ASCII）
+tgitctl blame ~/repo 文件      # 逐行归属
+tgitctl tree ~/repo HEAD src   # 树浏览
+tgitctl props ~/repo 文件      # 属性
+tgitctl branches ~/repo
+tgitctl tags ~/repo
+tgitctl stash ~/repo
+tgitctl dispatch 40            # 右键菜单点击链路的落盘日志
+```
+
+主 App 内「设置 → 诊断」页可以一键写扩展心跳、查看日志；「帮助」页有完整的角标排障顺序。
+
+## 已知限制
+
+- 一个文件只能有一个角标；File Provider 目录无法显示角标。
+- 交互式变基不支持 `edit`（停下来改内容）：GUI 进程没有终端，改成 `pick + exec git commit --amend` 实现改写信息。
+- 合并 / 变基冲突需要到「解决冲突」窗口处理，不支持外挂 TortoiseMerge 式的三窗格合并工具链。
+- 公证（notarization）需要 Apple 开发者账号，脚本已就绪，见 `scripts/make-dmg.sh`。

@@ -1,0 +1,348 @@
+import AppKit
+import SwiftUI
+import TGitCore
+import TGitKit
+
+@MainActor
+final class RepoBrowserSession: ObservableObject {
+    let root: URL
+    private let repository: GitRepository
+
+    @Published var revision = "HEAD"
+    @Published private(set) var path = ""
+    @Published private(set) var entries: [TreeEntry] = []
+    @Published private(set) var selected: TreeEntry?
+    @Published private(set) var preview: String?
+    @Published private(set) var previewIsBinary = false
+    @Published private(set) var previewTruncated = false
+    @Published private(set) var isLoading = false
+    @Published private(set) var errorText: String?
+    @Published private(set) var branches: [BranchInfo] = []
+    @Published private(set) var commit: CommitEntry?
+
+    init(root: URL, repository: GitRepository) {
+        self.root = root
+        self.repository = repository
+    }
+
+    var breadcrumbs: [(title: String, path: String)] {
+        var result: [(String, String)] = [("仓库根", "")]
+        guard !path.isEmpty else { return result }
+        var accumulated: [String] = []
+        for component in path.split(separator: "/") {
+            accumulated.append(String(component))
+            result.append((String(component), accumulated.joined(separator: "/")))
+        }
+        return result
+    }
+
+    func load() async {
+        isLoading = true
+        errorText = nil
+        do {
+            if branches.isEmpty { branches = try await repository.branchesDetailed() }
+            commit = try await repository.commitDetail(revision)
+            entries = try await repository.tree(at: revision, path: path)
+            await selectFirstFileIfAny()
+        } catch {
+            errorText = (error as? GitError)?.description ?? String(describing: error)
+            entries = []
+        }
+        isLoading = false
+    }
+
+    private func selectFirstFileIfAny() async {
+        guard let first = entries.first(where: { !$0.isDirectory && !$0.isSubmodule }) else {
+            selected = nil
+            preview = nil
+            return
+        }
+        await select(first)
+    }
+
+    func enter(_ entry: TreeEntry) async {
+        if entry.isDirectory {
+            path = entry.path
+            await load()
+        } else {
+            await select(entry)
+        }
+    }
+
+    func goUp() async {
+        guard !path.isEmpty else { return }
+        let parent = (path as NSString).deletingLastPathComponent
+        path = parent == "." ? "" : parent
+        await load()
+    }
+
+    func jump(to newPath: String) async {
+        path = newPath
+        await load()
+    }
+
+    func select(_ entry: TreeEntry) async {
+        selected = entry
+        preview = nil
+        previewIsBinary = entry.isSubmodule
+        previewTruncated = false
+        guard !entry.isDirectory else { return }
+        if entry.isSubmodule {
+            preview = "子模块（提交 \(entry.objectHash.prefix(8))）\n内容在子模块自己的仓库里。"
+            return
+        }
+        do {
+            if let data = try await repository.file(at: revision, path: entry.path) {
+                let limit = 400_000
+                let slice = data.prefix(limit)
+                previewTruncated = data.count > limit
+                preview = String(decoding: slice, as: UTF8.self)
+            } else {
+                previewIsBinary = true
+                preview = "二进制文件（\(GitRepository.byteText(entry.size))），无法预览。"
+            }
+        } catch {
+            preview = "读取失败：\(error)"
+        }
+    }
+
+    func setRevision(_ value: String) async {
+        revision = value
+        path = ""
+        await load()
+    }
+
+    /// 把当前选中项（或当前目录）保存到磁盘。
+    func export(to destination: URL) async throws {
+        if let entry = selected, !entry.isDirectory, !entry.isSubmodule {
+            guard let data = try await repository.file(at: revision, path: entry.path) else {
+                throw GitError.launchFailed("这是二进制文件，请用「导出此版本」导出整棵树")
+            }
+            try data.write(to: destination)
+        } else if !path.isEmpty || selected?.isDirectory == true {
+            let target = path.isEmpty ? selected?.path ?? "" : path
+            let archive = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tgit-export-\(UUID().uuidString).zip")
+            _ = try await repository.exportArchive(revision: "\(revision):\(target)", to: archive, format: .zip)
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: archive, to: destination)
+        }
+    }
+}
+
+struct RepoBrowserView: View {
+    @ObservedObject var session: RepoBrowserSession
+    @State private var revisionField = "HEAD"
+
+    var body: some View {
+        DialogScaffold(icon: "folder.badge.gearshape",
+                       title: "仓库浏览器 — \(session.root.lastPathComponent)",
+                       subtitle: session.commit.map { "\($0.shortHash) · \($0.subject)" } ?? session.revision) {
+            VStack(spacing: 0) {
+                toolbar
+                Divider()
+                breadcrumbBar
+                Divider()
+                if let error = session.errorText {
+                    EmptyHint(icon: "exclamationmark.triangle", text: "无法读取这个版本", detail: error)
+                } else {
+                    HSplitView {
+                        fileList
+                            .frame(minWidth: 300, idealWidth: 380)
+                        previewPane
+                            .frame(minWidth: 320)
+                    }
+                }
+            }
+        } footer: {
+            Text("\(session.entries.count) 项")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.secondary)
+            Spacer()
+            if session.isLoading { ProgressView().controlSize(.small) }
+            Button("导出选中…") { exportSelected() }
+                .disabled(session.selected == nil)
+            Button("关闭") { DialogClose.current() }
+                .keyboardShortcut(.cancelAction)
+        }
+        .frame(minWidth: 960, minHeight: 600)
+        .onAppear { revisionField = session.revision }
+        .task { await session.load() }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            Button {
+                Task { await session.goUp() }
+            } label: {
+                Image(systemName: "arrow.up")
+            }
+            .disabled(session.path.isEmpty)
+
+            TextField("提交、分支或标签", text: $revisionField)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11, design: .monospaced))
+                .frame(width: 160)
+                .onSubmit { Task { await session.setRevision(revisionField) } }
+
+            Menu("常用") {
+                Button("HEAD") { apply("HEAD") }
+                if let current = session.branches.first(where: { $0.isCurrent }) {
+                    Button(current.name) { apply(current.name) }
+                }
+                Divider()
+                ForEach(session.branches.filter { !$0.isRemote }.prefix(20)) { branch in
+                    Button(branch.name) { apply(branch.name) }
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .frame(width: 70)
+
+            Button("转到") { Task { await session.setRevision(revisionField) } }
+                .controlSize(.small)
+
+            Spacer()
+
+            if let selected = session.selected {
+                Text(selected.isDirectory ? "目录" : selected.typeLabel)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Button("复制对象哈希") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(selected.objectHash, forType: .string)
+                }
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+
+    private func apply(_ revision: String) {
+        revisionField = revision
+        Task { await session.setRevision(revision) }
+    }
+
+    private var breadcrumbBar: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(session.breadcrumbs.enumerated()), id: \.offset) { index, item in
+                if index > 0 {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8))
+                        .foregroundStyle(.quaternary)
+                }
+                Button(item.title) {
+                    Task { await session.jump(to: item.path) }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5))
+                .foregroundStyle(index == session.breadcrumbs.count - 1 ? Color.primary : Color.accentColor)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+    }
+
+    private var fileList: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(session.entries) { entry in
+                    fileRow(entry)
+                }
+            }
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    private func fileRow(_ entry: TreeEntry) -> some View {
+        let selected = session.selected?.id == entry.id
+        return HStack(spacing: 6) {
+            Image(systemName: iconName(entry))
+                .font(.system(size: 10))
+                .foregroundStyle(entry.isDirectory ? Color.accentColor : Color.secondary)
+                .frame(width: 14)
+            Text(entry.name)
+                .font(.system(size: 11))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if !entry.isDirectory {
+                Text(GitRepository.byteText(entry.size))
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(selected ? Color.accentColor.opacity(0.12) : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture { Task { await session.select(entry) } }
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            Task { await session.enter(entry) }
+        })
+    }
+
+    private func iconName(_ entry: TreeEntry) -> String {
+        if entry.isSubmodule { return "shippingbox" }
+        if entry.isDirectory { return "folder" }
+        return "doc.text"
+    }
+
+    private var previewPane: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(session.selected?.name ?? "预览")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .lineLimit(1)
+                Spacer()
+                if session.previewTruncated {
+                    Text("已截断")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.orange)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            Divider()
+            if let preview = session.preview {
+                // ScrollView 里的内容小于视口时会被居中，所以显式把内容撑到视口大小并按左上对齐
+                GeometryReader { geo in
+                    ScrollView([.horizontal, .vertical]) {
+                        Text(preview.isEmpty ? "（空文件）" : preview)
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .textSelection(.enabled)
+                            .padding(8)
+                            .frame(minWidth: geo.size.width,
+                                   minHeight: geo.size.height,
+                                   alignment: .topLeading)
+                    }
+                }
+                .background(Color(nsColor: .textBackgroundColor))
+            } else {
+                EmptyHint(icon: "doc.text.magnifyingglass", text: "选择一个文件查看内容")
+            }
+        }
+    }
+
+    private func exportSelected() {
+        guard let selected = session.selected else { return }
+        let panel = NSSavePanel()
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = selected.isDirectory || session.path.isEmpty
+            ? "\(session.root.lastPathComponent)-\(session.revision.replacingOccurrences(of: "/", with: "-")).zip"
+            : selected.name
+        panel.prompt = "导出"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            do {
+                try await session.export(to: url)
+                revealInFinder(url.path)
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "导出失败"
+                alert.informativeText = String(describing: error)
+                alert.runModal()
+            }
+        }
+    }
+}

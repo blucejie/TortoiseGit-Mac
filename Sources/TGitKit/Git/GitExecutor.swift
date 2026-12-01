@@ -27,26 +27,52 @@ public enum GitError: Error, CustomStringConvertible {
     }
 }
 
-/// 读 pipe 的收集器，避免多线程写入竞争。
-private final class OutputCollector: @unchecked Sendable {
+/// 跨线程传一段数据。
+private final class DataBox: @unchecked Sendable {
     private let lock = NSLock()
-    private var buffer = Data()
+    private var storage = Data()
 
-    func append(_ chunk: Data) {
-        lock.lock(); buffer.append(chunk); lock.unlock()
+    func set(_ data: Data) {
+        lock.lock(); storage = data; lock.unlock()
     }
 
-    var data: Data {
-        lock.lock(); defer { lock.unlock() }; return buffer
+    var value: Data {
+        lock.lock(); defer { lock.unlock() }; return storage
     }
 }
 
-/// git 命令执行层。
-///
-/// 关键约束：
-/// - stdin 必须显式重定向到 /dev/null，否则 git 可能等 stdin 永久挂住
-/// - stdout 用 readabilityHandler 流式读，不能 readDataToEndOfFile 后再 waitUntilExit（大输出会死锁）
-/// - 超时用 SIGTERM → 2s → SIGKILL 两段式
+/// 等进程退出：terminationHandler 可能早于/晚于 await 到达，两种顺序都要正确。
+private final class ExitWaiter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var status: Int32?
+    private var continuation: CheckedContinuation<Int32, Never>?
+
+    func finish(status: Int32) {
+        lock.lock()
+        if let continuation {
+            self.continuation = nil
+            lock.unlock()
+            continuation.resume(returning: status)
+        } else {
+            self.status = status
+            lock.unlock()
+        }
+    }
+
+    func wait() async -> Int32 {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if let status {
+                lock.unlock()
+                continuation.resume(returning: status)
+            } else {
+                self.continuation = continuation
+                lock.unlock()
+            }
+        }
+    }
+}
+
 public actor GitExecutor {
     private let gitPath: String
     private let baseEnvironment: [String: String]
@@ -68,6 +94,14 @@ public actor GitExecutor {
                     in directory: URL? = nil,
                     timeout: TimeInterval = 60) async throws -> GitResult {
         try await runRaw(arguments, in: directory, timeout: timeout, extraEnvironment: [:])
+    }
+
+    /// 需要临时改变环境变量的调用（例如交互式变基要替换 sequence.editor）。
+    public func runWithEnv(_ arguments: [String],
+                           in directory: URL? = nil,
+                           timeout: TimeInterval = 60,
+                           env: [String: String] = [:]) async throws -> GitResult {
+        try await runRaw(arguments, in: directory, timeout: timeout, extraEnvironment: env)
     }
 
     /// `git status --porcelain=v2` 专用入口，带上解析所需的全局参数。
@@ -141,41 +175,48 @@ public actor GitExecutor {
         let stdinPipe = stdin == nil ? nil : Pipe()
         process.standardInput = stdinPipe ?? FileHandle.nullDevice
 
-        let outCollector = OutputCollector()
-        let errCollector = OutputCollector()
-        let group = DispatchGroup()
+        // 读管道用"阻塞读到 EOF"而不是 readabilityHandler。
+        //
+        // 之前用 dispatch source + DispatchGroup 的写法在测试里会偶发卡死：
+        // EOF 依赖所有写端都已关闭，而父进程手里还留着这两根管道的写端，
+        // 一旦 Process 没有替我们关掉，group 就永远等不到 leave。
+        // 改成两个后台线程直接 readDataToEndOfFile，并在 run() 之后立刻关掉父进程的写端，
+        // EOF 的条件就只剩"子进程退出"这一个，确定性成立。
+        let outData = DataBox()
+        let errData = DataBox()
+        let readers = DispatchGroup()
 
-        group.enter()
-        outPipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty {
-                handle.readabilityHandler = nil
-                group.leave()
-            } else {
-                outCollector.append(chunk)
-            }
+        readers.enter()
+        Thread.detachNewThread {
+            outData.set(outPipe.fileHandleForReading.readDataToEndOfFile())
+            readers.leave()
+        }
+        readers.enter()
+        Thread.detachNewThread {
+            errData.set(errPipe.fileHandleForReading.readDataToEndOfFile())
+            readers.leave()
         }
 
-        group.enter()
-        errPipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty {
-                handle.readabilityHandler = nil
-                group.leave()
-            } else {
-                errCollector.append(chunk)
-            }
+        // 终止回调要在 run() 之前挂上，否则进程秒退时可能收不到通知
+        let exit = ExitWaiter()
+        process.terminationHandler = { finished in
+            exit.finish(status: finished.terminationStatus)
         }
 
         do {
             try process.run()
         } catch {
+            try? outPipe.fileHandleForWriting.close()
+            try? errPipe.fileHandleForWriting.close()
             throw GitError.launchFailed(error.localizedDescription)
         }
 
+        // 关键：父进程不再需要写入端，立刻关掉，读端才会在子进程退出时读到 EOF
+        try? outPipe.fileHandleForWriting.close()
+        try? errPipe.fileHandleForWriting.close()
+
         // 写入 stdin 后立即关闭，让 git 读到 EOF。写入失败不致命（git 会自行报错）。
         if let stdinPipe, let stdin {
-            stdinPipe.fileHandleForWriting.writeabilityHandler = nil
             DispatchQueue.global(qos: .userInitiated).async {
                 try? stdinPipe.fileHandleForWriting.write(contentsOf: stdin)
                 try? stdinPipe.fileHandleForWriting.close()
@@ -195,31 +236,25 @@ public actor GitExecutor {
         }
         timer.resume()
 
-        // 先等 EOF，再等进程退出，顺序不能反
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            group.notify(queue: .global(qos: .utility)) { continuation.resume() }
-        }
-        process.waitUntilExit()
+        let status = await exit.wait()
         timer.cancel()
 
-        // 显式关掉读端。
-        // 不关的话 readabilityHandler 挂的 dispatch source 会一直留在全局队列上，
-        // 进程退出时 XCTest / 命令行工具会卡在等待线程收尾（实测表现为"测试全过但不退出"）。
-        outPipe.fileHandleForReading.readabilityHandler = nil
-        errPipe.fileHandleForReading.readabilityHandler = nil
+        // 进程退了，读端随后到 EOF；这里只等把缓冲区读干净
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            readers.notify(queue: .global(qos: .utility)) { continuation.resume() }
+        }
+
         try? outPipe.fileHandleForReading.close()
         try? errPipe.fileHandleForReading.close()
-        try? outPipe.fileHandleForWriting.close()
-        try? errPipe.fileHandleForWriting.close()
 
         let duration = Date().timeIntervalSince(started)
         if timedOut.isSet {
             throw GitError.timedOut(timeout)
         }
 
-        let stderr = String(data: errCollector.data, encoding: .utf8) ?? ""
-        return GitResult(exitCode: process.terminationStatus,
-                         stdout: outCollector.data,
+        let stderr = String(data: errData.value, encoding: .utf8) ?? ""
+        return GitResult(exitCode: status,
+                         stdout: outData.value,
                          stderr: stderr,
                          duration: duration)
     }

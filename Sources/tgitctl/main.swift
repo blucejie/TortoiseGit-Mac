@@ -351,6 +351,38 @@ case "diff":
 case "config":
     let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
     print(describeConfig(target))
+case "blame":
+    let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
+    let file = arguments.count > 2 ? arguments[2] : ""
+    print(describeBlame(target, file: file))
+case "graph":
+    let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
+    let limit = arguments.count > 2 ? (Int(arguments[2]) ?? 20) : 20
+    print(describeGraph(target, limit: limit))
+case "reflog":
+    let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
+    print(describeReflog(target))
+case "tree":
+    let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
+    let revision = arguments.count > 2 ? arguments[2] : "HEAD"
+    let path = arguments.count > 3 ? arguments[3] : ""
+    print(describeTree(target, revision: revision, path: path))
+case "props":
+    let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
+    let file = arguments.count > 2 ? arguments[2] : "."
+    print(describeProperties(target, path: file))
+case "branches":
+    let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
+    print(describeBranches(target))
+case "tags":
+    let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
+    print(describeTags(target))
+case "stash":
+    let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
+    print(describeStash(target))
+case "submodules":
+    let target = arguments.count > 1 ? arguments[1] : FileManager.default.currentDirectoryPath
+    print(describeSubmodules(target))
 case "dispatch":
     // 菜单点击链路的落盘日志。加了 `clear` 参数就先清空、便于观察一次干净的重现。
     let channel = SharedChannel.resolve()
@@ -396,5 +428,184 @@ func describeConfig(_ path: String) -> String {
             }
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+// MARK: - 新增只读命令
+
+func makeRepo(_ path: String) -> (repo: GitRepository, root: URL)? {
+    guard let executor = GitExecutor() else { return nil }
+    let root = URL(fileURLWithPath: path).standardizedFileURL
+    return (GitRepository(root: root, executor: executor), root)
+}
+
+func describeBlame(_ path: String, file: String) -> String {
+    guard let (repo, root) = makeRepo(path) else { return "找不到 git" }
+    guard !file.isEmpty else { return "用法：tgitctl blame <repo> <相对路径>" }
+    let outcome: Result<[BlameLine], Error> = runBlocking {
+        do { return .success(try await repo.blame(path: file)) }
+        catch { return .failure(error) }
+    }
+    switch outcome {
+    case .failure(let error): return "读取失败：\(error)"
+    case .success(let lines):
+        let summary = BlameSummary.make(from: lines)
+        var out = ["文件 \(file)（仓库 \(root.lastPathComponent)）",
+                   "共 \(summary.totalLines) 行，\(summary.authors.count) 位作者，未提交 \(summary.uncommittedLines) 行"]
+        for (name, count) in summary.authors.prefix(5) {
+            out.append("  \(name)：\(count) 行")
+        }
+        for line in lines.prefix(15) {
+            out.append(String(format: "%4d  %-8@ %@", line.id,
+                              line.isUncommitted ? "未提交" : line.shortSha as NSString,
+                              line.content as NSString))
+        }
+        return out.joined(separator: "\n")
+    }
+}
+
+func describeGraph(_ path: String, limit: Int) -> String {
+    guard let (repo, _) = makeRepo(path) else { return "找不到 git" }
+    let outcome: Result<[GraphRow], Error> = runBlocking {
+        do { return .success(CommitGraph.build(try await repo.log(limit: limit).commits)) }
+        catch { return .failure(error) }
+    }
+    switch outcome {
+    case .failure(let error): return "读取失败：\(error)"
+    case .success(let rows):
+        var out = ["版本图（\(rows.count) 行，最宽 \(rows.map(\.laneCount).max() ?? 0) 条泳道）"]
+        for row in rows {
+            var canvas = Array(repeating: Character(" "), count: max(row.laneCount, 1) * 2)
+            for lane in row.lanesBefore.indices where lane * 2 < canvas.count { canvas[lane * 2] = Character("|") }
+            if row.lane * 2 < canvas.count { canvas[row.lane * 2] = Character("●") }
+            out.append("\(String(canvas))  \(row.commit.shortHash)  \(row.commit.subject)")
+        }
+        return out.joined(separator: "\n")
+    }
+}
+
+func describeReflog(_ path: String) -> String {
+    guard let (repo, _) = makeRepo(path) else { return "找不到 git" }
+    let outcome: Result<[ReflogEntry], Error> = runBlocking {
+        do { return .success(try await repo.reflogWithDates(limit: 30)) }
+        catch { return .failure(error) }
+    }
+    switch outcome {
+    case .failure(let error): return "读取失败：\(error)"
+    case .success(let entries):
+        var out = ["引用日志 \(entries.count) 条"]
+        for entry in entries {
+            out.append("  \(entry.shortHash)  \(entry.selector)  \(entry.action)")
+        }
+        return out.joined(separator: "\n")
+    }
+}
+
+func describeTree(_ path: String, revision: String, path treePath: String) -> String {
+    guard let (repo, _) = makeRepo(path) else { return "找不到 git" }
+    let outcome: Result<[TreeEntry], Error> = runBlocking {
+        do { return .success(try await repo.tree(at: revision, path: treePath)) }
+        catch { return .failure(error) }
+    }
+    switch outcome {
+    case .failure(let error): return "读取失败：\(error)"
+    case .success(let entries):
+        var out = ["\(revision):\(treePath.isEmpty ? "/" : treePath) 共 \(entries.count) 项"]
+        for entry in entries {
+            out.append(String(format: "  %@ %-10@ %8llu  %@",
+                              entry.mode as NSString,
+                              entry.typeLabel as NSString,
+                              entry.size,
+                              entry.name as NSString))
+        }
+        return out.joined(separator: "\n")
+    }
+}
+
+func describeProperties(_ path: String, path file: String) -> String {
+    guard let (repo, _) = makeRepo(path) else { return "找不到 git" }
+    let items = runBlocking { await repo.properties(of: file) }
+    var out = ["属性 \(file)（\(items.count) 项）"]
+    var group = ""
+    for item in items {
+        if item.group != group {
+            group = item.group
+            out.append("[\(group)]")
+        }
+        out.append("  \(item.key) = \(item.value)")
+    }
+    return out.joined(separator: "\n")
+}
+
+func describeBranches(_ path: String) -> String {
+    guard let (repo, _) = makeRepo(path) else { return "找不到 git" }
+    let outcome: Result<[BranchInfo], Error> = runBlocking {
+        do { return .success(try await repo.branchesDetailed()) }
+        catch { return .failure(error) }
+    }
+    switch outcome {
+    case .failure(let error): return "读取失败：\(error)"
+    case .success(let list):
+        var out = ["分支 \(list.count) 个"]
+        for branch in list where !branch.isRemote {
+            let mark = branch.isCurrent ? "*" : " "
+            out.append("  \(mark) \(branch.name)  \(branch.shortHash)  \(branch.upstream ?? "-")  \(branch.subject)")
+        }
+        let remote = list.filter(\.isRemote)
+        if !remote.isEmpty {
+            out.append("远程分支 \(remote.count) 个")
+        }
+        return out.joined(separator: "\n")
+    }
+}
+
+func describeTags(_ path: String) -> String {
+    guard let (repo, _) = makeRepo(path) else { return "找不到 git" }
+    let outcome: Result<[TagInfo], Error> = runBlocking {
+        do { return .success(try await repo.tagsDetailed()) }
+        catch { return .failure(error) }
+    }
+    switch outcome {
+    case .failure(let error): return "读取失败：\(error)"
+    case .success(let list):
+        var out = ["标签 \(list.count) 个"]
+        for tag in list {
+            out.append("  \(tag.name)  \(tag.shortHash)  \(tag.isAnnotated ? "附注" : "轻量")  \(tag.subject)")
+        }
+        return out.joined(separator: "\n")
+    }
+}
+
+func describeStash(_ path: String) -> String {
+    guard let (repo, _) = makeRepo(path) else { return "找不到 git" }
+    let outcome: Result<[StashEntry], Error> = runBlocking {
+        do { return .success(try await repo.stashes()) }
+        catch { return .failure(error) }
+    }
+    switch outcome {
+    case .failure(let error): return "读取失败：\(error)"
+    case .success(let list):
+        var out = ["储藏 \(list.count) 条"]
+        for entry in list {
+            out.append("  #\(entry.index)  \(entry.message)")
+        }
+        return out.joined(separator: "\n")
+    }
+}
+
+func describeSubmodules(_ path: String) -> String {
+    guard let (repo, _) = makeRepo(path) else { return "找不到 git" }
+    let outcome: Result<[SubmoduleEntry], Error> = runBlocking {
+        do { return .success(try await repo.submodules()) }
+        catch { return .failure(error) }
+    }
+    switch outcome {
+    case .failure(let error): return "读取失败：\(error)"
+    case .success(let list):
+        var out = ["子模块 \(list.count) 个"]
+        for entry in list {
+            out.append("  \(entry.path)  \(entry.hash)  \(entry.stateLabel)")
+        }
+        return out.joined(separator: "\n")
     }
 }

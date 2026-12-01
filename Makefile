@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help doctor build install release verify test test-all demo clean
+.PHONY: help doctor build install release dmg verify test test-all demo clean
 
 help:
 	@echo "TortoiseGit Mac"
@@ -10,6 +10,7 @@ help:
 	@echo "  make build      构建 Debug 版 .app（含 Finder 扩展）"
 	@echo "  make release    构建 Release 版（启用 hardened runtime）"
 	@echo "  make install    构建 + 安装到 ~/Applications + 注册 Finder 扩展"
+	@echo "  make dmg        构建 Release 并打 dmg（可选公证：NOTARY_PROFILE=...）"
 	@echo "  make verify     逐层校验签名与扩展嵌入"
 	@echo "  make test       跑全部单元测试（不 fork 进程）"
 	@echo "  make test-all   跑单元测试 + 真实 git 集成测试"
@@ -33,6 +34,9 @@ release:
 
 install:
 	@bash scripts/dev-install.sh debug
+
+dmg:
+	@bash scripts/make-dmg.sh release
 
 verify:
 	@bash scripts/verify-signature.sh debug

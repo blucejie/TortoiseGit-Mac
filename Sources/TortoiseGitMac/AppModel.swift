@@ -299,6 +299,14 @@ final class AppModel: ObservableObject {
             }
         case .terminal:
             if let root = link.root ?? link.paths.first { openTerminal(at: root) }
+        case .clone:
+            DialogRouter.shared.openClone()
+        case .initRepo:
+            DialogRouter.shared.openInit(directory: link.root ?? link.paths.first)
+        case .about:
+            DialogRouter.shared.open(verb: .about, root: link.root ?? demoDirectory)
+        case .help:
+            DialogRouter.shared.open(verb: .help, root: link.root ?? demoDirectory)
         default:
             // 其余动词一律落到对应的 TortoiseGit 式对话框
             guard let target = link.root ?? link.paths.first else {
