@@ -22,7 +22,8 @@ APP="${ROOT}/build/TortoiseGitMac.app"
 DIST="${ROOT}/dist"
 VOLUME_NAME="TortoiseGit Mac"
 DMG="${DIST}/TortoiseGitMac.dmg"
-VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${APP}/Contents/Info.plist" 2>/dev/null || echo "0.1.0")"
+# 版本号读源文件，不读已经组装好的 bundle：脚本开头读 bundle 会拿到上一次构建的旧版本
+VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${ROOT}/Config/App-Info.plist" 2>/dev/null || echo "0.0.0")"
 
 echo "==> 构建 ${CONFIG}"
 bash "${ROOT}/scripts/build-app.sh" "${CONFIG}"
