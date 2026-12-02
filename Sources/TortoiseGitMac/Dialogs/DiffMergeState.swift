@@ -356,10 +356,10 @@ final class DiffMergeState: ObservableObject {
         guard !list.isEmpty else { return }
         guard let current = currentGroup,
               let index = list.firstIndex(of: current), index + 1 < list.count else {
-            currentGroup = list[0]
+            moveTo(group: list[0])
             return
         }
-        currentGroup = list[index + 1]
+        moveTo(group: list[index + 1])
     }
 
     func previousChange() {
@@ -367,10 +367,48 @@ final class DiffMergeState: ObservableObject {
         guard !list.isEmpty else { return }
         guard let current = currentGroup,
               let index = list.lastIndex(of: current), index > 0 else {
-            currentGroup = list[list.count - 1]
+            moveTo(group: list[list.count - 1])
             return
         }
-        currentGroup = list[index - 1]
+        moveTo(group: list[index - 1])
+    }
+
+    /// 选中某个变更块（只是把「当前块」挪过去，不滚动）。
+    /// 鼠标在这一块上按下时用它，让左缘高亮立刻跟着走——
+    /// 否则用户看不出右键菜单要动的是哪一块。
+    func select(group: Int?) {
+        guard let group, group != currentGroup else { return }
+        currentGroup = group
+    }
+
+    /// 导航时既选中又滚过去。滚动放在这里而不是监听 `currentGroup`，
+    /// 是为了让「点一下就选中」不会顺手把视图滚走。
+    private func moveTo(group: Int) {
+        currentGroup = group
+        scroll(toGroup: group)
+    }
+
+    /// 右键菜单顶部的块说明：「第 3/7 块 · 旧 12–14 行 → 新 12–13 行」
+    func blockTitle(_ group: Int) -> String {
+        let list = groups
+        let index = list.firstIndex(of: group).map { $0 + 1 } ?? 0
+        guard let file = currentFile else { return "第 \(index) 块" }
+        var oldLines: [Int] = []
+        var newLines: [Int] = []
+        for row in file.rows where row.changeGroup == group {
+            if let line = row.left?.line.oldLine { oldLines.append(line) }
+            if let line = row.right?.line.newLine { newLines.append(line) }
+        }
+        let old = Self.lineRangeText(oldLines, prefix: "旧")
+        let `new` = Self.lineRangeText(newLines, prefix: "新")
+        let sides = [old, `new`].compactMap { $0 }.joined(separator: " → ")
+        return sides.isEmpty ? "第 \(index)/\(list.count) 块"
+                             : "第 \(index)/\(list.count) 块 · \(sides)"
+    }
+
+    private static func lineRangeText(_ lines: [Int], prefix: String) -> String? {
+        guard let low = lines.min(), let high = lines.max() else { return nil }
+        return low == high ? "\(prefix) \(low) 行" : "\(prefix) \(low)–\(high) 行"
     }
 
     var positionText: String {

@@ -129,6 +129,12 @@ struct DiffWindowView: View {
                 }
                 Spacer()
 
+                if session.style == .merge && session.canEditCurrentFile {
+                    // 块操作在 TortoiseGit 里只有右键一条路，用鼠标未必找得到；
+                    // 这里再给一个底部菜单，作用的永远是「当前块」（左缘有高亮条的那块）。
+                    blockMenu
+                }
+
                 if mergePane.canShow {
                     Button {
                         mergePane.toggleVisibility()
@@ -199,6 +205,49 @@ struct DiffWindowView: View {
             onToggleWholeFile: { session.toggleWholeFileEditing() },
             onRefresh: { Task { await session.load() } }
         )
+    }
+
+    /// 底部「块」菜单：作用于当前块（单击某块或按 ⌥↑/⌥↓ 切换当前块）
+    private var blockMenu: some View {
+        Menu {
+            if let group = mergeState.currentGroup, mergeState.hasChanges {
+                Section(mergeState.blockTitle(group)) {
+                    Button(BlockTake.left.label) {
+                        session.takeBlock(group: group, mode: .left)
+                    }
+                    Button(BlockTake.bothLeftFirst.label) {
+                        session.takeBlock(group: group, mode: .bothLeftFirst)
+                    }
+                    Button(BlockTake.bothRightFirst.label) {
+                        session.takeBlock(group: group, mode: .bothRightFirst)
+                    }
+                    Divider()
+                    Button(session.markedGroups.contains(group) ? "取消标记此块" : "标记此块（⌘M）") {
+                        session.toggleMark(group: group)
+                    }
+                }
+                if session.markedGroups.count > 1 {
+                    Divider()
+                    Button("把 \(session.markedGroups.count) 个标记块都改用旧版本") {
+                        session.applyMarkedBlocks()
+                    }
+                }
+            } else {
+                Text("没有可操作的变更块")
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "square.split.2x1")
+                Text("块")
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7, weight: .semibold))
+            }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.bordered)
+        .fixedSize()
+        .help("对当前块（左缘有蓝条的那一块）操作：采用左栏 / 两边都要 / 标记；也可以直接右键某一变更块")
     }
 
     private var conflictBinding: Binding<Bool> {

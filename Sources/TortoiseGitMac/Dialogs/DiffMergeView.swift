@@ -89,9 +89,6 @@ struct DiffMergeView: View {
                         // 换行开着时每栏底部已有自己的横向滚动条，这里再冒出一条系统横向滚动条
                         // 会白占一行高度（内容宽度恰好等于视口时也会出现，是 ScrollView 的边界行为）
                         .scrollIndicators(scrollIndicators, axes: .horizontal)
-                        .onChange(of: state.currentGroup) { _, group in
-                            scrollToCurrentGroup(group, proxy: proxy)
-                        }
                         .onAppear {
                             // 打开窗口时可能已经有待执行的定位（例如带着查找词进来的）
                             guard let request = state.scrollRequest else { return }
@@ -113,10 +110,12 @@ struct DiffMergeView: View {
                             }
                         }
                         .onChange(of: state.selectedFileID) { _, _ in
-                            // 切换文件后跳回顶部并定位到该文件第一个差异块
+                            // 切换文件后定位到该文件第一个差异块。
+                            // 走统一滚动通道（异步一拍），新建的 LazyVStack 还没布局，
+                            // 直接 proxy.scrollTo 会找不到目标行。
                             if let group = state.currentFile?.firstChangeGroup {
                                 state.currentGroup = group
-                                scrollToCurrentGroup(group, proxy: proxy)
+                                state.scroll(toGroup: group)
                             }
                         }
                         .onChange(of: inlineEdit?.editingLine) { _, line in
@@ -288,21 +287,17 @@ struct DiffMergeView: View {
         guard maximum > 0 else { return }
         state.horizontalOffset = min(max(state.horizontalOffset + delta, 0), maximum)
     }
-
-    private func scrollToCurrentGroup(_ group: Int?, proxy: ScrollViewProxy) {
-        guard let group, let file = state.currentFile,
-              let row = file.rows.first(where: { $0.changeGroup == group }) else { return }
-        withAnimation(.easeInOut(duration: 0.15)) {
-            proxy.scrollTo(row.id, anchor: .top)
-        }
-    }
 }
 
 // MARK: - 单行
 
 /// 右栏行内编辑的上下文（只读宿主不传，行为和以前完全一致）。
 struct InlineEditContext {
+    /// 挂块菜单、允许块级采用。只要文件能以文本方式写回就为真，
+    /// 不要求先勾「编辑」——否则用户根本找不到块操作。
     var isEnabled: Bool
+    /// 允许双击进编辑、允许「编辑此行」。这就是工具栏上的「编辑」开关。
+    var lineEditingEnabled: Bool = true
     /// 正在编辑的工作树行号（1-based）；nil = 没在编辑
     var editingLine: Int?
     /// 已改动但还没保存的行：行号（1-based）→ 新文本
@@ -315,6 +310,10 @@ struct InlineEditContext {
     var onTakeBlock: ((Int, BlockTake) -> Void)? = nil
     var onToggleMark: ((Int) -> Void)? = nil
     var onApplyMarked: (() -> Void)? = nil
+    /// 鼠标在某一块上按下时把「当前块」挪过去（只改高亮，不滚动）
+    var onSelectBlock: ((Int) -> Void)? = nil
+    /// 右键菜单顶部的块说明（第 n/N 块 · 旧 x–y 行 → 新 x–y 行）
+    var blockTitle: ((Int) -> String)? = nil
 
     /// 当前行所属的变更块是否被标记
     func isMarked(_ group: Int?) -> Bool {
@@ -381,7 +380,14 @@ struct MergeRowView: View {
     @ViewBuilder
     private var pairRow: some View {
         if let config = inlineEdit, config.isEnabled, let group = row.changeGroup {
-            pairRowContent.contextMenu { rowMenu(group: group, config: config) }
+            pairRowContent
+                .contentShape(Rectangle())
+                // 单击任意变更行 = 选中它所在的整块（不滚动）。
+                // 用 simultaneousGesture 才不抢右栏双击进编辑的手势。
+                .simultaneousGesture(TapGesture(count: 1).onEnded {
+                    config.onSelectBlock?(group)
+                })
+                .contextMenu { rowMenu(group: group, config: config) }
         } else {
             // 只读宿主不挂空的 contextMenu：那会把系统默认的「拷贝」菜单顶掉
             pairRowContent
@@ -397,6 +403,14 @@ struct MergeRowView: View {
             pane(row.right, side: .new)
         }
         .background(rowBackground)
+        // 「当前块」要一眼看出来：行背景会被新增/删除色盖住，
+        // 所以再在最上层罩一层很淡的 accent（8%），跨两栏连成一片。
+        .overlay {
+            if isCurrent {
+                Color.accentColor.opacity(0.08)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .leading) {
             if isMarked {
                 Rectangle()
@@ -419,9 +433,24 @@ struct MergeRowView: View {
         return isCurrent ? Color.accentColor.opacity(0.12) : .clear
     }
 
-    /// 变更块的右键菜单：逐块采用 / 标记 / 编辑此行
+    /// 变更块的右键菜单：逐块采用 / 标记 / 编辑此行。
+    /// 菜单顶部标明「第几块、对应两侧哪些行」——右键只认块不认文本选择，
+    /// 不写清楚用户没法确认要改的是哪一块。
     @ViewBuilder
     private func rowMenu(group: Int, config: InlineEditContext) -> some View {
+        if let title = config.blockTitle?(group), !title.isEmpty {
+            Section {
+                blockMenuItems(group: group, config: config)
+            } header: {
+                Text(title)
+            }
+        } else {
+            blockMenuItems(group: group, config: config)
+        }
+    }
+
+    @ViewBuilder
+    private func blockMenuItems(group: Int, config: InlineEditContext) -> some View {
         Button(config.isMarked(group) ? "取消标记此块" : "标记此块（⌘M）") {
             config.onToggleMark?(group)
         }
@@ -432,14 +461,15 @@ struct MergeRowView: View {
         Button(BlockTake.bothLeftFirst.label) { config.onTakeBlock?(group, .bothLeftFirst) }
         Button(BlockTake.bothRightFirst.label) { config.onTakeBlock?(group, .bothRightFirst) }
 
-        if !config.markedGroups.isEmpty {
+        if config.markedGroups.count > 1 {
             Divider()
             Button("把 \(config.markedGroups.count) 个标记块都改用旧版本") {
                 config.onApplyMarked?()
             }
         }
 
-        if let cell = editableCell,
+        if config.lineEditingEnabled,
+           let cell = editableCell,
            cell.displayKind == .added || cell.displayKind == .context,
            let line = cell.line.newLine {
             Divider()
@@ -475,7 +505,7 @@ struct MergeRowView: View {
                 }
                 // 未保存的改动标记画在行号槽里：窗口拉得再宽也紧贴内容，不会飘到右边缘
                 .overlay(alignment: .leading) {
-                    if side == .new, let config = inlineEdit, config.isEnabled,
+                    if side == .new, let config = inlineEdit, config.lineEditingEnabled,
                        let newLine = cell?.line.newLine,
                        config.overrides[newLine] != nil {
                         Circle()
@@ -489,7 +519,7 @@ struct MergeRowView: View {
                 // 正文单独裁切在「行号列右侧」的区域内：不换行时正文整体左移，
                 // 若不裁切会盖住行号（行号必须始终可见，与 TortoiseGitMerge 一致）
                 Group {
-                    if side == .new, let config = inlineEdit, config.isEnabled,
+                    if side == .new, let config = inlineEdit, config.lineEditingEnabled,
                        let line = cell.line.newLine,
                        cell.displayKind == .added || cell.displayKind == .context {
                         inlineEditableText(cell: cell, line: line, config: config)

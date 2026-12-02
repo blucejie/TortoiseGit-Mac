@@ -327,10 +327,15 @@ final class DiffSession: ObservableObject {
         currentPath.flatMap { lineOverrides[$0] } ?? [:]
     }
 
-    /// 右栏行内编辑的上下文；未开启编辑时返回 nil（视图行为与只读时完全一致）。
+    /// 右栏行内编辑的上下文。
+    ///
+    /// 只要文件能写回就提供，**不要求先勾「编辑」**：右键菜单里的「采用左栏这一块」
+    /// 是差异窗口的主要用法，若必须先找到工具栏的复选框才能用，功能等于藏起来了。
+    /// 「编辑」开关只控制双击进编辑（见 `lineEditingEnabled`）。
     var inlineEditContext: InlineEditContext? {
-        guard isEditingEnabled, canEditCurrentFile else { return nil }
+        guard canEditCurrentFile else { return nil }
         return InlineEditContext(isEnabled: true,
+                                 lineEditingEnabled: isEditingEnabled,
                                  editingLine: editingLine,
                                  overrides: currentOverrides,
                                  markedGroups: markedGroups,
@@ -349,6 +354,12 @@ final class DiffSession: ObservableObject {
                                  },
                                  onApplyMarked: { [weak self] in
                                      self?.applyMarkedBlocks()
+                                 },
+                                 onSelectBlock: { [weak self] group in
+                                     self?.mergeState.select(group: group)
+                                 },
+                                 blockTitle: { [weak self] group in
+                                     self?.mergeState.blockTitle(group) ?? ""
                                  })
     }
 
@@ -485,9 +496,18 @@ final class DiffSession: ObservableObject {
     }
 
     func beginInlineEdit(line: Int) {
-        guard isEditingEnabled, currentPath != nil else { return }
+        guard currentPath != nil else { return }
         // 编辑从第 1 列开始：横向滚动偏移若不归零，光标会落在视野外
         mergeState.horizontalOffset = 0
+        guard isEditingEnabled else {
+            // 没勾「编辑」就直接双击/右键进编辑：顺手把编辑态打开，别让人再去找开关
+            Task {
+                await enableEditing()
+                guard isEditingEnabled else { return }
+                editingLine = line
+            }
+            return
+        }
         editingLine = line
     }
 
@@ -563,8 +583,18 @@ final class DiffSession: ObservableObject {
     /// 把某一块按 `mode` 写进工作树文档
     func takeBlock(group: Int, mode: BlockTake) {
         guard allowsWorktreeEditing, let path = currentPath,
-              var doc = documents[path], let file = mergeState.currentFile else {
-            editingNotice = "先开启编辑，再采用文本块。"
+              let file = mergeState.currentFile else {
+            editingNotice = "这个窗口不支持写回工作树，无法采用文本块。"
+            return
+        }
+        guard var doc = documents[path] else {
+            // 缓冲区还没建（没勾「编辑」）：先读一次文件再来，
+            // 免得用户被一句「先开启编辑」挡住。
+            Task {
+                guard await prepareDocument(for: path) else { return }
+                isEditingEnabled = true
+                takeBlock(group: group, mode: mode)
+            }
             return
         }
         let snapshot = doc.snapshot()
@@ -573,6 +603,8 @@ final class DiffSession: ObservableObject {
             return
         }
         documents[path] = doc
+        // 采用块就是开始改文件：把编辑态打开，右栏才会显示改后的内容与橙点
+        isEditingEnabled = true
         rebuildOverrides(for: path)
         registerSnapshotUndo(snapshot, path: path)
         markedGroups.remove(group)
@@ -582,8 +614,17 @@ final class DiffSession: ObservableObject {
     /// 把所有标记块一次性改用旧版本内容（批量「采用左栏」）
     func applyMarkedBlocks() {
         guard allowsWorktreeEditing, let path = currentPath,
-              var doc = documents[path], let file = mergeState.currentFile,
+              let file = mergeState.currentFile,
               !markedGroups.isEmpty else { return }
+        guard var doc = documents[path] else {
+            // 同 takeBlock：没勾「编辑」时缓冲区还没建，先读一次
+            Task {
+                guard await prepareDocument(for: path) else { return }
+                isEditingEnabled = true
+                applyMarkedBlocks()
+            }
+            return
+        }
         let count = markedGroups.count
         let snapshot = doc.snapshot()
         var changed = false
@@ -593,6 +634,7 @@ final class DiffSession: ObservableObject {
         }
         guard changed else { return }
         documents[path] = doc
+        isEditingEnabled = true
         rebuildOverrides(for: path)
         registerSnapshotUndo(snapshot, path: path)
         editingNotice = "已把 \(count) 个标记块改用旧版本内容"
