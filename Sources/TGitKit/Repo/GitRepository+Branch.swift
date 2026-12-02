@@ -262,6 +262,31 @@ extension GitRepository {
         try await executor.run(["cherry-pick", hash], in: root, timeout: 300)
     }
 
+    /// 解决冲突后继续拣选。
+    ///
+    /// 必须显式把编辑器设成 `true`：冲突后 git 会打开编辑器让你确认提交信息，
+    /// GUI 进程没有终端，编辑器起不来就会卡在那里等到超时。
+    public func cherryPickContinue() async throws -> GitResult {
+        try await executor.runWithEnv(["cherry-pick", "--continue"],
+                                      in: root, timeout: 300,
+                                      env: ["GIT_EDITOR": "true"])
+    }
+
+    public func cherryPickAbort() async throws -> GitResult {
+        try await executor.run(["cherry-pick", "--abort"], in: root, timeout: 120)
+    }
+
+    /// 反转提交冲突后继续 / 放弃（同 cherry-pick，都需要 GIT_EDITOR=true）
+    public func revertContinue() async throws -> GitResult {
+        try await executor.runWithEnv(["revert", "--continue"],
+                                      in: root, timeout: 300,
+                                      env: ["GIT_EDITOR": "true"])
+    }
+
+    public func revertAbort() async throws -> GitResult {
+        try await executor.run(["revert", "--abort"], in: root, timeout: 120)
+    }
+
     /// 判断当前是否处于合并 / 变基 / cherry-pick 的中断状态。
     public func operationInProgress() async -> String? {
         let gitDirResult = try? await executor.run(["rev-parse", "--git-dir"], in: root, timeout: 15)

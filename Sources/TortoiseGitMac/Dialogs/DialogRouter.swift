@@ -228,6 +228,8 @@ final class DialogRouter {
 
         case .export:
             let session = ExportSession(root: root, repository: repository)
+            // 从日志 / 版本图的「导出此版本」进来时带上提交号，窗口里就不用手工粘
+            if let revision, !revision.isEmpty { session.revision = revision }
             content = AnyView(ExportView(session: session))
             size = NSSize(width: 680, height: 400)
 
@@ -400,7 +402,9 @@ final class DialogRouter {
     /// 直接塞完整路径会让名字超长（还有斜杠、冒号），恢复尺寸的行为会变得不可预期。
     private func windowKey(verb: TGVerb, root: URL, relative: [String], revision: String?) -> String {
         switch verb {
-        case .diff, .diffPrevious, .unified, .compareWithWorktree:
+        case .diff, .diffPrevious, .unified, .compareWithWorktree, .export:
+            // 导出窗口也按版本区分：否则点了第二个提交的「导出此版本」只会前置旧窗口，
+            // 里面的版本号还停在第一次
             let seed = relative.sorted().joined(separator: "|") + "#" + (revision ?? "")
             return "\(verb.rawValue)#\(root.path)#\(Self.stableHash(seed))"
         default:

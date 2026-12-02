@@ -1,5 +1,4 @@
 import Foundation
-import TGitKit
 
 /// 差异视图的一行显示项：普通差异行，或一段被折叠起来的未改动行。
 ///

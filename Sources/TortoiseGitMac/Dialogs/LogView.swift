@@ -16,6 +16,8 @@ final class LogSession: ObservableObject {
     @Published private(set) var diff: UnifiedDiff = .empty
     @Published private(set) var isLoading = false
     @Published private(set) var errorText: String?
+    /// 拣选 / 反转 / 合并 / 变基停在中间时不为 nil（值为「拣选」「变基」这类中文名）
+    @Published private(set) var interruptedOperation: String?
     @Published var filter = ""
     @Published var pathFilter: String?
     let mergeState = DiffMergeState()
@@ -81,7 +83,64 @@ final class LogSession: ObservableObject {
         } catch {
             errorText = String(describing: error)
         }
+        // 拣选 / 反转冲突后会停在 CHERRY_PICK_HEAD / REVERT_HEAD，必须让用户知道
+        // 当前操作没结束，否则下一次提交会把别人的改动一起卷进来。
+        interruptedOperation = await repository.operationInProgress()
         isLoading = false
+    }
+
+    /// 解决冲突后继续被打断的拣选 / 反转
+    func continueInterruptedOperation() async -> Bool {
+        guard let operation = interruptedOperation else { return false }
+        let ok = await actions.run("继续\(operation)") {
+            let r = try await self.continueCommand(for: operation)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success, text: "已继续并完成\(operation)", detail: nil)
+            await reload()
+        } else {
+            let conflicts = await repository.unmergedPaths()
+            notice = Notice(level: conflicts.isEmpty ? .failure : .warning,
+                            text: conflicts.isEmpty ? "继续\(operation)失败" : "还有文件没解决冲突",
+                            detail: conflicts.isEmpty ? actions.errorText
+                                   : conflicts.joined(separator: "\n"))
+        }
+        return ok
+    }
+
+    /// 放弃被打断的拣选 / 反转，回到操作前的状态
+    func abortInterruptedOperation() async -> Bool {
+        guard let operation = interruptedOperation else { return false }
+        let ok = await actions.run("中止\(operation)") {
+            let r = try await self.abortCommand(for: operation)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .info, text: "已中止\(operation)", detail: "工作区回到操作前的状态。")
+            await reload()
+        } else {
+            notice = Notice(level: .failure, text: "中止\(operation)失败", detail: actions.errorText)
+        }
+        return ok
+    }
+
+    private func continueCommand(for operation: String) async throws -> GitResult {
+        switch operation {
+        case "拣选": return try await repository.cherryPickContinue()
+        case "还原提交": return try await repository.revertContinue()
+        default: throw GitError.launchFailed("日志窗口不支持继续\(operation)，请到对应窗口处理")
+        }
+    }
+
+    private func abortCommand(for operation: String) async throws -> GitResult {
+        switch operation {
+        case "拣选": return try await repository.cherryPickAbort()
+        case "还原提交": return try await repository.revertAbort()
+        default: throw GitError.launchFailed("日志窗口不支持中止\(operation)，请到对应窗口处理")
+        }
     }
 
     func loadMoreIfNeeded(current: CommitEntry) async {
@@ -293,6 +352,71 @@ final class LogSession: ObservableObject {
         return ok
     }
 
+    /// 拣选提交到当前分支：`git cherry-pick` 成功即产生一个新提交，
+    /// 提交信息沿用原提交（与 TortoiseGit 的 Cherry-pick this commit 一致）。
+    func cherryPick(_ commit: CommitEntry) async -> Bool {
+        let ok = await actions.run("拣选 \(commit.shortHash) 到当前分支") {
+            let r = try await self.repository.cherryPick(commit.hash)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success, text: "已把 \(commit.shortHash) 拣选到当前分支",
+                            detail: commit.subject)
+            await reload()
+        } else {
+            // 冲突时 git 留在 CHERRY_PICK_HEAD 状态：必须告诉用户怎么收尾，
+            // 否则下一次提交会把别人的改动一起卷进来。
+            let conflicts = await repository.unmergedPaths()
+            if !conflicts.isEmpty {
+                notice = Notice(level: .warning,
+                                text: "拣选有冲突，需要先解决",
+                                detail: conflicts.joined(separator: "\n")
+                                    + "\n解决冲突后到提交窗口确认，再执行 git cherry-pick --continue；"
+                                    + "\n要放弃这次拣选请执行 git cherry-pick --abort。")
+            } else {
+                notice = Notice(level: .failure, text: "拣选失败", detail: actions.errorText)
+            }
+        }
+        return ok
+    }
+
+    /// 在某个提交上创建分支（可选创建后切换过去）
+    func createBranch(named name: String, at commit: CommitEntry, checkout: Bool) async -> Bool {
+        let ok = await actions.run("创建分支 \(name)（起点 \(commit.shortHash)）") {
+            let r = try await self.repository.createBranch(name, at: commit.hash, checkout: checkout)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success,
+                            text: checkout ? "已创建并切换到分支 \(name)" : "已创建分支 \(name)",
+                            detail: "起点 \(commit.shortHash)（\(commit.subject)）")
+            await reload()
+        } else {
+            notice = Notice(level: .failure, text: "创建分支失败", detail: actions.errorText)
+        }
+        return ok
+    }
+
+    /// 在某个提交上打标签；`message` 为空时创建轻量标签
+    func createTag(named name: String, message: String?, at commit: CommitEntry) async -> Bool {
+        let annotated = !(message ?? "").isEmpty
+        let ok = await actions.run("在 \(commit.shortHash) 上打\(annotated ? "附注" : "轻量")标签 \(name)") {
+            let r = try await self.repository.createTag(name, message: message, at: commit.hash)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success, text: "已创建标签 \(name)",
+                            detail: "指向 \(commit.shortHash)；要发布到远程还需单独推送标签。")
+            await reload()
+        } else {
+            notice = Notice(level: .failure, text: "创建标签失败", detail: actions.errorText)
+        }
+        return ok
+    }
+
     /// 把文件恢复到某个提交的版本（同时更新暂存区与工作区）
     func restoreFile(_ path: String, from hash: String) async -> Bool {
         let name = (path as NSString).lastPathComponent
@@ -334,6 +458,7 @@ struct LogView: View {
 
     @State private var pendingReset: (CommitEntry, GitRepository.GitResetMode)?
     @State private var pendingRevert: CommitEntry?
+    @State private var pendingCherryPick: CommitEntry?
     @State private var pendingCheckout: CheckoutRequest?
     @State private var pendingRestore: (path: String, hash: String)?
     @State private var cmdMonitor = CmdClickMonitor()
@@ -345,6 +470,9 @@ struct LogView: View {
             if let notice = session.notice {
                 DialogNoticeBar(level: notice.level, text: notice.text, detail: notice.detail,
                                 onDismiss: { session.notice = nil })
+            }
+            if let operation = session.interruptedOperation {
+                interruptedBanner(operation)
             }
             if session.isComparing {
                 comparisonBanner
@@ -398,11 +526,22 @@ struct LogView: View {
         } message: { commit in
             Text("把 \(commit.shortHash)（\(commit.subject)）的反向改动应用到暂存区和工作区，不会自动提交。\n之后请在提交窗口确认。若有冲突会在日志窗口提示。")
         }
+        .alert("拣选此提交？", isPresented: Binding(
+            get: { pendingCherryPick != nil },
+            set: { if !$0 { pendingCherryPick = nil } }
+        ), presenting: pendingCherryPick) { commit in
+            Button("取消", role: .cancel) { pendingCherryPick = nil }
+            Button("拣选") {
+                pendingCherryPick = nil
+                Task { _ = await session.cherryPick(commit) }
+            }
+        } message: { commit in
+            Text("把 \(commit.shortHash)（\(commit.subject)）的改动应用到当前分支，并立即产生一个新提交。\n有冲突时会停下来，需要先解决冲突；要放弃可以再拣选一次失败后用 git cherry-pick --abort。")
+        }
         .alert("检出此版本？", isPresented: Binding(
             get: { pendingCheckout != nil },
             set: { if !$0 { pendingCheckout = nil } }
-        ), presenting: pendingCheckout) { request in
-            Button("取消", role: .cancel) { pendingCheckout = nil }
+        ), presenting: pendingCheckout) { request in            Button("取消", role: .cancel) { pendingCheckout = nil }
             Button("检出", role: .destructive) {
                 pendingCheckout = nil
                 Task { _ = await session.checkoutCommit(request.commit) }
@@ -424,6 +563,44 @@ struct LogView: View {
         } message: { target in
             Text("「\(target.path)」将被覆盖为 \(String(target.hash.prefix(8))) 的版本（同时更新暂存区与工作区），\n当前对该文件的未提交改动会丢失。")
         }
+    }
+
+    /// 拣选 / 反转停在冲突里时的收尾横幅。
+    /// 只对日志窗口自己发起的两种操作给按钮；合并、变基有各自的窗口。
+    @ViewBuilder
+    private func interruptedBanner(_ operation: String) -> some View {
+        let handled = operation == "拣选" || operation == "还原提交"
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
+            Text("\(operation)还没完成")
+                .font(.system(size: 11, weight: .semibold))
+            if handled {
+                Text("冲突解决后点「继续」，或「中止」回到操作前的状态")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("请到对应的窗口处理")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if handled {
+                Button("继续") {
+                    Task { _ = await session.continueInterruptedOperation() }
+                }
+                .disabled(session.actions.busy)
+                Button("中止") {
+                    Task { _ = await session.abortInterruptedOperation() }
+                }
+                .disabled(session.actions.busy)
+                if session.actions.busy { ProgressView().controlSize(.small) }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Color.orange.opacity(0.12))
     }
 
     /// 检出前先查 dirty 状态，用于确认文案
@@ -508,6 +685,21 @@ struct LogView: View {
             .disabled(session.selectedHash == commit.hash)
         }
         Divider()
+        Button("在此提交上创建分支…") {
+            createBranch(at: commit)
+        }
+        Button("在此提交上打标签…") {
+            createTag(at: commit)
+        }
+        if !commit.isMerge {
+            Button("拣选此提交到当前分支…") {
+                pendingCherryPick = commit
+            }
+        }
+        Button("导出此版本…") {
+            DialogRouter.shared.open(verb: .export, root: session.root, revision: commit.hash)
+        }
+        Divider()
         ForEach(GitRepository.GitResetMode.allCases, id: \.self) { mode in
             Button("重置分支到此版本（\(mode.label)）") {
                 pendingReset = (commit, mode)
@@ -521,6 +713,18 @@ struct LogView: View {
         }
         Button("检出此版本（分离 HEAD）") {
             Task { await requestCheckout(commit) }
+        }
+    }
+
+    private func createBranch(at commit: CommitEntry) {
+        CommitPrompt.createBranch(at: commit) { name, checkout in
+            Task { _ = await session.createBranch(named: name, at: commit, checkout: checkout) }
+        }
+    }
+
+    private func createTag(at commit: CommitEntry) {
+        CommitPrompt.createTag(at: commit) { name, message in
+            Task { _ = await session.createTag(named: name, message: message, at: commit) }
         }
     }
 

@@ -35,7 +35,7 @@ public actor GitRepository {
         guard result.exitCode == 0 else {
             throw GitError.nonZeroExit(result.exitCode, result.stderr)
         }
-        var snapshot = StatusSnapshotParser.parse(porcelainV2: result.stdout,
+        let snapshot = StatusSnapshotParser.parse(porcelainV2: result.stdout,
                                                  root: root,
                                                  duration: result.duration)
         _ = started

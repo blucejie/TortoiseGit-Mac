@@ -36,6 +36,12 @@ final class GraphSession: ObservableObject {
 
     private var loadTask: Task<Void, Never>?
 
+    /// 提交级操作（拣选 / 建分支 / 打标签）的反馈。
+    /// 以前拣选是 `try?` 静默丢弃的：失败时界面毫无反应，用户只会以为没点上。
+    typealias Notice = RepoSession.Notice
+    let actions = ActionSession()
+    @Published var notice: Notice?
+
     init(root: URL, repository: GitRepository) {
         self.root = root
         self.repository = repository
@@ -69,6 +75,66 @@ final class GraphSession: ObservableObject {
             errorText = (error as? GitError)?.description ?? String(describing: error)
         }
         isLoading = false
+    }
+
+    /// 拣选提交到当前分支（成功后产生新提交，提交信息沿用原提交）
+    func cherryPick(_ commit: CommitEntry) async -> Bool {
+        let ok = await actions.run("拣选 \(commit.shortHash) 到当前分支") {
+            let r = try await self.repository.cherryPick(commit.hash)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success, text: "已把 \(commit.shortHash) 拣选到当前分支",
+                            detail: commit.subject)
+            await load()
+        } else {
+            let conflicts = await repository.unmergedPaths()
+            if !conflicts.isEmpty {
+                notice = Notice(level: .warning,
+                                text: "拣选有冲突，需要先解决",
+                                detail: conflicts.joined(separator: "\n")
+                                    + "\n解决冲突后到提交窗口确认，再执行 git cherry-pick --continue；"
+                                    + "\n要放弃这次拣选请执行 git cherry-pick --abort。")
+            } else {
+                notice = Notice(level: .failure, text: "拣选失败", detail: actions.errorText)
+            }
+        }
+        return ok
+    }
+
+    func createBranch(named name: String, at commit: CommitEntry, checkout: Bool) async -> Bool {
+        let ok = await actions.run("创建分支 \(name)（起点 \(commit.shortHash)）") {
+            let r = try await self.repository.createBranch(name, at: commit.hash, checkout: checkout)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success,
+                            text: checkout ? "已创建并切换到分支 \(name)" : "已创建分支 \(name)",
+                            detail: "起点 \(commit.shortHash)（\(commit.subject)）")
+            await load()
+        } else {
+            notice = Notice(level: .failure, text: "创建分支失败", detail: actions.errorText)
+        }
+        return ok
+    }
+
+    func createTag(named name: String, message: String?, at commit: CommitEntry) async -> Bool {
+        let annotated = !(message ?? "").isEmpty
+        let ok = await actions.run("在 \(commit.shortHash) 上打\(annotated ? "附注" : "轻量")标签 \(name)") {
+            let r = try await self.repository.createTag(name, message: message, at: commit.hash)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success, text: "已创建标签 \(name)",
+                            detail: "指向 \(commit.shortHash)；要发布到远程还需单独推送标签。")
+            await load()
+        } else {
+            notice = Notice(level: .failure, text: "创建标签失败", detail: actions.errorText)
+        }
+        return ok
     }
 
     func select(_ commit: CommitEntry) {
@@ -191,12 +257,17 @@ final class GraphSession: ObservableObject {
 struct GraphView: View {
     @ObservedObject var session: GraphSession
     @State private var cmdMonitor = CmdClickMonitor()
+    @State private var pendingCherryPick: CommitEntry?
 
     var body: some View {
         DialogScaffold(icon: "point.topleft.down.curvedto.point.bottomright.up",
                        title: "版本图 — \(session.root.lastPathComponent)",
                        subtitle: session.rows.isEmpty ? "读取中…" : "\(session.rows.count) 个提交") {
             VStack(spacing: 0) {
+                if let notice = session.notice {
+                    DialogNoticeBar(level: notice.level, text: notice.text, detail: notice.detail,
+                                    onDismiss: { session.notice = nil })
+                }
                 if session.isComparing {
                     comparisonBanner
                 }
@@ -239,6 +310,18 @@ struct GraphView: View {
         }
         .frame(minWidth: 1060, minHeight: 640)
         .task { await session.load() }
+        .alert("拣选此提交？", isPresented: Binding(
+            get: { pendingCherryPick != nil },
+            set: { if !$0 { pendingCherryPick = nil } }
+        ), presenting: pendingCherryPick) { commit in
+            Button("取消", role: .cancel) { pendingCherryPick = nil }
+            Button("拣选") {
+                pendingCherryPick = nil
+                Task { _ = await session.cherryPick(commit) }
+            }
+        } message: { commit in
+            Text("把 \(commit.shortHash)（\(commit.subject)）的改动应用到当前分支，并立即产生一个新提交。\n有冲突时会停下来，需要先解决冲突。")
+        }
     }
 
     private var searchBar: some View {
@@ -344,11 +427,23 @@ struct GraphView: View {
             Button("查看该提交的日志") {
                 DialogRouter.shared.open(verb: .log, root: session.root)
             }
-            Button("拣选到当前分支…") {
-                Task {
-                    let repo = GitService.repository(at: session.root)
-                    _ = try? await repo?.cherryPick(row.commit.hash)
+            Button("在此提交上创建分支…") {
+                CommitPrompt.createBranch(at: row.commit) { name, checkout in
+                    Task { _ = await session.createBranch(named: name, at: row.commit, checkout: checkout) }
                 }
+            }
+            Button("在此提交上打标签…") {
+                CommitPrompt.createTag(at: row.commit) { name, message in
+                    Task { _ = await session.createTag(named: name, message: message, at: row.commit) }
+                }
+            }
+            if !row.commit.isMerge {
+                Button("拣选此提交到当前分支…") {
+                    pendingCherryPick = row.commit
+                }
+            }
+            Button("导出此版本…") {
+                DialogRouter.shared.open(verb: .export, root: session.root, revision: row.commit.hash)
             }
         }
     }

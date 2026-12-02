@@ -117,8 +117,13 @@ struct ExportView: View {
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
         let suffix = session.format.rawValue
-        let revision = session.revision.replacingOccurrences(of: "/", with: "-")
-        panel.nameFieldStringValue = "\(session.root.lastPathComponent)-\(revision).\(suffix)"
+        // 从日志的「导出此版本」进来时 revision 是 40 位提交号，整串塞进文件名太长；
+        // 纯 hash 只取前 8 位，分支名 / 标签名原样保留（只把 / 换掉）。
+        let revision = session.revision.trimmingCharacters(in: .whitespaces)
+        let isHash = revision.range(of: "^[0-9a-f]{12,40}$", options: .regularExpression) != nil
+        let label = isHash ? String(revision.prefix(8))
+                           : revision.replacingOccurrences(of: "/", with: "-")
+        panel.nameFieldStringValue = "\(session.root.lastPathComponent)-\(label).\(suffix)"
         panel.prompt = "导出"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { await session.export(to: url) }

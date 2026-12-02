@@ -336,3 +336,127 @@ extension GitFeatureIntegrationTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("victim.txt").path))
     }
 }
+
+extension GitFeatureIntegrationTests {
+    /// 拣选：把分支上的一个提交应用到 main，改动与提交信息都要跟过来。
+    func testCherryPickAppliesCommitToCurrentBranch() async throws {
+        try write("base\n", to: "a.txt")
+        try await commitAll("初始")
+
+        // feature 分支上加一行
+        _ = try await repository.createBranch("feature", checkout: true)
+        try write("base\nfrom feature\n", to: "a.txt")
+        try await commitAll("feature：加一行")
+        let featureHead = try await executor.run(["rev-parse", "HEAD"], in: root)
+            .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 回到 main 再拣选
+        _ = try await repository.checkout(branch: "main")
+        let before = try await repository.log(limit: 10).commits.count
+
+        let result = try await repository.cherryPick(featureHead)
+        XCTAssertEqual(result.exitCode, 0, "拣选应成功：\(result.stderr)")
+
+        let content = try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8)
+        XCTAssertEqual(content, "base\nfrom feature\n", "文件内容应带上被拣选提交的改动")
+
+        let after = try await repository.log(limit: 10).commits
+        XCTAssertEqual(after.count, before + 1, "拣选应产生一个新提交")
+        XCTAssertEqual(after.first?.subject, "feature：加一行", "新提交沿用原提交信息")
+        // 不比较 hash：feature 是从 main 的 tip 分出去的，父提交、树、作者、提交者全都相同，
+        // git 会算出与原提交完全一样的对象——这正是"同一改动同一位置"的正确结果。
+    }
+
+    /// 拣选冲突必须留下可识别的中断状态，UI 才能提示用户怎么收尾。
+    func testCherryPickConflictLeavesOperationInProgress() async throws {
+        try write("line\n", to: "a.txt")
+        try await commitAll("初始")
+
+        _ = try await repository.createBranch("feature", checkout: true)
+        try write("feature 版\n", to: "a.txt")
+        try await commitAll("feature：改同一行")
+        let featureHead = try await executor.run(["rev-parse", "HEAD"], in: root)
+            .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        _ = try await repository.checkout(branch: "main")
+        try write("main 版\n", to: "a.txt")
+        try await commitAll("main：也改同一行")
+
+        let result = try await repository.cherryPick(featureHead)
+        XCTAssertNotEqual(result.exitCode, 0, "同一行各自修改应当冲突")
+
+        let state = await repository.operationInProgress()
+        XCTAssertEqual(state, "拣选", "应停留在拣选中断状态")
+
+        let conflicts = await repository.unmergedPaths()
+        XCTAssertEqual(conflicts, ["a.txt"])
+    }
+}
+
+extension GitFeatureIntegrationTests {
+    /// 拣选冲突后「中止」：回到操作前，CHERRY_PICK_HEAD 消失
+    func testCherryPickAbortRestoresPreviousState() async throws {
+        try write("line\n", to: "a.txt")
+        try await commitAll("初始")
+        let base = try await executor.run(["rev-parse", "HEAD"], in: root)
+            .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        _ = try await repository.createBranch("feature", checkout: true)
+        try write("feature 版\n", to: "a.txt")
+        try await commitAll("feature：改同一行")
+        let featureHead = try await executor.run(["rev-parse", "HEAD"], in: root)
+            .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        _ = try await repository.checkout(branch: "main")
+        try write("main 版\n", to: "a.txt")
+        try await commitAll("main：也改同一行")
+
+        _ = try await repository.cherryPick(featureHead)
+        let interrupted = await repository.operationInProgress()
+        XCTAssertEqual(interrupted, "拣选")
+
+        let abort = try await repository.cherryPickAbort()
+        XCTAssertEqual(abort.exitCode, 0, "中止应成功：\(abort.stderr)")
+        let state = await repository.operationInProgress()
+        XCTAssertNil(state, "中止后不应再有中断状态")
+
+        let content = try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8)
+        XCTAssertEqual(content, "main 版\n", "文件应回到中止前的提交内容")
+        let head = try await executor.run(["rev-parse", "HEAD"], in: root)
+            .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertNotEqual(head, base, "中止不应回退提交")
+    }
+
+    /// 拣选冲突后解决并「继续」：产生新提交，中断状态消失
+    func testCherryPickContinueAfterResolvingConflict() async throws {
+        try write("line\n", to: "a.txt")
+        try await commitAll("初始")
+
+        _ = try await repository.createBranch("feature", checkout: true)
+        try write("feature 版\n", to: "a.txt")
+        try await commitAll("feature：改同一行")
+        let featureHead = try await executor.run(["rev-parse", "HEAD"], in: root)
+            .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        _ = try await repository.checkout(branch: "main")
+        try write("main 版\n", to: "a.txt")
+        try await commitAll("main：也改同一行")
+
+        _ = try await repository.cherryPick(featureHead)
+        let before = try await repository.log(limit: 10).commits.count
+
+        // 解决冲突：写定稿内容并标记为已解决
+        let resolve = try await repository.resolveConflict(path: "a.txt", contents: "合并后的内容\n")
+        XCTAssertEqual(resolve.exitCode, 0, "标记已解决失败：\(resolve.stderr)")
+
+        let cont = try await repository.cherryPickContinue()
+        XCTAssertEqual(cont.exitCode, 0, "继续应成功：\(cont.stderr)")
+
+        let state = await repository.operationInProgress()
+        XCTAssertNil(state, "继续完成后不应再有中断状态")
+
+        let after = try await repository.log(limit: 10).commits
+        XCTAssertEqual(after.count, before + 1, "继续应产生一个新提交")
+        XCTAssertEqual(after.first?.subject, "feature：改同一行", "提交信息沿用被拣选的提交")
+    }
+}
