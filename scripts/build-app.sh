@@ -34,6 +34,13 @@ cp "${BIN_DIR}/TortoiseGitMac" "${APP}/Contents/MacOS/TortoiseGitMac"
 cp "${ROOT}/Config/App-Info.plist" "${APP}/Contents/Info.plist"
 printf 'APPL????' > "${APP}/Contents/PkgInfo"
 
+# App 图标（由 scripts/make-icon.swift 生成）。缺了就让构建继续，不至于因为图标挂掉整条流水线。
+if [[ -f "${ROOT}/Resources/AppIcon.icns" ]]; then
+  cp "${ROOT}/Resources/AppIcon.icns" "${APP}/Contents/Resources/AppIcon.icns"
+else
+  echo "    !! 缺少 Resources/AppIcon.icns，先跑 swift scripts/make-icon.swift"
+fi
+
 cp "${BIN_DIR}/TortoiseGitFinderExt" "${APPEX}/Contents/MacOS/TortoiseGitFinderExt"
 cp "${ROOT}/Config/FinderExt-Info.plist" "${APPEX}/Contents/Info.plist"
 

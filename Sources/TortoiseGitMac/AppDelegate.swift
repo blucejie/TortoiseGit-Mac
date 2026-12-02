@@ -5,6 +5,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         MainWindowPolicy.shared.install()
+
+        // 从 Finder 右键打开时，LaunchServices 会把 tortoisegit:// 当作"启动事件"送来。
+        // 认出它，才能区分「用户双击了 App」和「用户只想看某个对话框」。
+        if let event = NSAppleEventManager.shared().currentAppleEvent,
+           event.eventClass == AEEventClass(kInternetEventClass),
+           event.eventID == AEEventID(kAEGetURL) {
+            MainWindowPolicy.shared.noteLaunchedByURL()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

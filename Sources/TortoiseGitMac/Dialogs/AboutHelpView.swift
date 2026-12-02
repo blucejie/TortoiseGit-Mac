@@ -18,9 +18,11 @@ struct AboutView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
-                        Image(systemName: "tortoise.fill")
-                            .font(.system(size: 34, weight: .light))
-                            .foregroundStyle(Color.accentColor)
+                        // 用 App 自己的图标，跟 Dock / Finder 里保持一致
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 48, height: 48)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("TortoiseGit Mac")
                                 .font(.system(size: 15, weight: .semibold))

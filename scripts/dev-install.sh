@@ -10,7 +10,19 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG="${1:-debug}"
 [[ "${CONFIG}" == --* ]] && CONFIG="debug"
 APP_SRC="${ROOT}/build/TortoiseGitMac.app"
-APP_DST="${HOME}/Applications/TortoiseGitMac.app"
+
+# 安装位置：优先跟随用户已有的安装（比如从 dmg 拖进 /Applications 的那份），
+# 否则装到 ~/Applications。
+#
+# 为什么不能固定装 ~/Applications：同一个 bundle id 存在两份时，LaunchServices
+# 可能把 tortoisegit:// 交给"另一份"，于是改了半天的代码在右键菜单里看不到效果。
+if [[ -n "${TG_INSTALL_DIR:-}" ]]; then
+  APP_DST="${TG_INSTALL_DIR}/TortoiseGitMac.app"
+elif [[ -d "/Applications/TortoiseGitMac.app" ]]; then
+  APP_DST="/Applications/TortoiseGitMac.app"
+else
+  APP_DST="${HOME}/Applications/TortoiseGitMac.app"
+fi
 
 bash "${ROOT}/scripts/build-app.sh" "${CONFIG}"
 
@@ -23,10 +35,18 @@ pkill -f "TortoiseGitFinderExt" 2>/dev/null || true
 sleep 1
 
 echo "==> 安装到 ${APP_DST}"
-mkdir -p "${HOME}/Applications"
+mkdir -p "$(dirname "${APP_DST}")"
 rm -rf "${APP_DST}"
 ditto "${APP_SRC}" "${APP_DST}"
 echo "    已安装"
+
+# 同一个 bundle id 有两份时，右键菜单唤起哪一份是不确定的，必须只留一份。
+for other in "/Applications/TortoiseGitMac.app" "${HOME}/Applications/TortoiseGitMac.app"; do
+  if [[ "${other}" != "${APP_DST}" && -d "${other}" ]]; then
+    echo "    !! 发现另一份安装：${other}"
+    echo "       两份同 bundle id 的 App 会让 tortoisegit:// 唤起哪一份变得不确定，建议删掉它。"
+  fi
+done
 
 # 注册 / 启用 / 重启 Finder / 打印心跳，全部交给 register-ext.sh。
 # 它是唯一持有"扩展到底注册成功没有"这个答案的地方，不在这里重复实现。

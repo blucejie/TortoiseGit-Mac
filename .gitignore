@@ -17,6 +17,9 @@ Packages/*/.build/
 # 生成的工程（由 xcodegen 生成，Phase 0 暂不入库）
 TortoiseGitMac.xcodeproj/
 
+# 图标生成的中间文件（.icns 本身要入库，生成脚本见 scripts/make-icon.swift）
+Resources/AppIcon.iconset/
+
 # 分发产物
 dist/
 

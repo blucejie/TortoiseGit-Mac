@@ -7,6 +7,8 @@
 - **原生对话框**：提交、日志、差异、同步、还原、设置、Blame、版本图、引用日志、仓库浏览器、分支、标签、合并、变基、储藏、子模块、补丁、导出、克隆、冲突解决
 
 整个项目零外部依赖，用 SwiftPM + 脚本组装 `.app` / `.appex`，不需要 Xcode 工程。
+App 图标也是画出来的（`scripts/make-icon.swift`，CoreGraphics 生成 iconset → icns），
+没有用 SF Symbols——Apple 的许可不允许把 SF Symbols 用作 App 图标。
 
 ## 快速开始
 
@@ -15,6 +17,7 @@ make doctor     # 环境自检（工具链 / 签名证书 / git）
 make build      # 构建 build/TortoiseGitMac.app
 make install    # 安装到 ~/Applications 并注册 Finder 扩展
 make test-all   # 单元测试 + 真实 git 集成测试
+make icon       # 重新生成 App 图标（CoreGraphics 画的蓝色小乌龟）
 ```
 
 安装后需要手动做一件事：**系统设置 → 通用 → 登录项与扩展 → 访达扩展 → 勾选 TortoiseGit Finder 扩展**。

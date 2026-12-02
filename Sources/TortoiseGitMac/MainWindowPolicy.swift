@@ -33,12 +33,19 @@ final class MainWindowPolicy {
     /// 只要 App 还在运行就不该被释放（`WindowGroup` 自己也不释放它们）。
     private var dashboards: [NSWindow] = []
 
-    /// 在此时间点之前，若控制面板冒头就再藏一次（防止 SwiftUI 激活时把它拉回来）。
-    private var suppressUntil: Date?
+    /// 这次启动是为了打开某个对话框（Finder 右键 / 外部 URL），控制面板应当一直藏着，
+    /// 直到用户自己点 Dock 或菜单「打开主窗口」。
+    ///
+    /// 早先的实现是「抑制 3 秒」——实测不够：SwiftUI 会在应用激活等时机把窗口重新
+    /// orderFront，3 秒一过它就留在屏幕上了。改成状态位而不是计时器。
+    private var suppressed = false
 
     /// 用户明确要过控制面板（点 Dock 图标、菜单「打开主窗口」）。
     /// 一旦为真，本次运行内不再自动隐藏。
     private var userRequested = false
+
+    /// 进程是被 tortoisegit:// 拉起来的（而不是用户双击图标）。
+    private var launchedByURL = false
 
     private init() {}
 
@@ -66,14 +73,22 @@ final class MainWindowPolicy {
 
     // MARK: - 外部事件
 
+    /// 启动事件本身就是一次 URL 打开（LaunchServices 把 GURL 作为启动事件发过来）。
+    /// 在 `applicationWillFinishLaunching` 里设置。
+    func noteLaunchedByURL() {
+        launchedByURL = true
+    }
+
     /// 收到一个「打开对话框」的 URL。
     ///
-    /// 只在启动后很短时间内生效：那时窗口基本可以确定是启动副作用产生的。
+    /// 只有「进程是被这个 URL 拉起来的」才抑制控制面板：
     /// 应用已经跑了一会儿还来 URL，说明控制面板是用户自己开着的，不该去动它。
     func noteDialogURL() {
-        guard !userRequested else { return }
-        guard Date().timeIntervalSince(launchedAt) < 5 else { return }
-        suppressUntil = Date().addingTimeInterval(3)
+        guard !userRequested, !suppressed else { return }
+        // 主信号是启动事件（GURL）；拿不到时用「刚启动」兜底。
+        let justLaunched = Date().timeIntervalSince(launchedAt) < 1.2
+        guard launchedByURL || justLaunched else { return }
+        suppressed = true
         trace("抑制控制面板（启动由右键菜单触发）")
         hideIfSuppressed(nil)
     }
@@ -106,7 +121,7 @@ final class MainWindowPolicy {
     /// 用户明确要求看控制面板（点 Dock 图标 / 菜单「打开主窗口」）。
     func userWantsDashboard() {
         userRequested = true
-        suppressUntil = nil
+        suppressed = false
         guard let window = ensureDashboard() else { return }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -117,7 +132,7 @@ final class MainWindowPolicy {
         pruneDashboards()
         guard let window = dashboards.first(where: { !$0.isVisible }) else { return false }
         userRequested = true
-        suppressUntil = nil
+        suppressed = false
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         return true
@@ -125,10 +140,7 @@ final class MainWindowPolicy {
 
     // MARK: - 内部
 
-    private var isSuppressed: Bool {
-        guard !userRequested, let until = suppressUntil else { return false }
-        return until > Date()
-    }
+    private var isSuppressed: Bool { suppressed && !userRequested }
 
     private func pruneDashboards() {
         // `close()` 之后的窗口会从 NSApp.windows 里消失，只保留还活着的

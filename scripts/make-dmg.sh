@@ -56,7 +56,35 @@ TXT
 echo "==> 生成 dmg"
 mkdir -p "${DIST}"
 rm -f "${DMG}"
-hdiutil create -volname "${VOLUME_NAME}" -srcfolder "${STAGE}" -ov -format UDZO "${DMG}" >/dev/null
+
+# 卷图标：先把内容写成可读写 dmg，挂载后塞 .VolumeIcon.icns 并打上自定义图标位，
+# 再转成压缩的 UDZO。失败就退回"直接压缩"，不能因为一个装饰性步骤打不出包。
+RW_DMG="${DIST}/TortoiseGitMac-rw.dmg"
+ICNS="${ROOT}/Resources/AppIcon.icns"
+mounted=""
+if [[ -f "${ICNS}" ]]; then
+  rm -f "${RW_DMG}"
+  hdiutil create -volname "${VOLUME_NAME}" -srcfolder "${STAGE}" -ov -format UDRW "${RW_DMG}" >/dev/null
+  mounted="$(hdiutil attach -nobrowse -readwrite "${RW_DMG}" | awk -F '\t' 'END {print $NF}')"
+  if [[ -n "${mounted}" && -d "${mounted}" ]]; then
+    cp "${ICNS}" "${mounted}/.VolumeIcon.icns"
+    # 卷根目录的"自定义图标"位（kHasCustomIcon = 0x0400）在 macOS 14 上
+    # SetFile -a C 会静默失败，直接写 FinderInfo 属性才生效。
+    xattr -wx com.apple.FinderInfo \
+      "0000000000000000040000000000000000000000000000000000000000000000" \
+      "${mounted}" || echo "    !! 写入卷图标标志失败，卷图标会用默认样式"
+    hdiutil detach "${mounted}" >/dev/null 2>&1 || hdiutil detach -force "${mounted}" >/dev/null 2>&1 || true
+  else
+    echo "    !! 挂载失败，跳过卷图标"
+  fi
+fi
+
+if [[ -f "${RW_DMG}" ]]; then
+  hdiutil convert "${RW_DMG}" -format UDZO -o "${DMG}" >/dev/null
+  rm -f "${RW_DMG}"
+else
+  hdiutil create -volname "${VOLUME_NAME}" -srcfolder "${STAGE}" -ov -format UDZO "${DMG}" >/dev/null
+fi
 
 if [[ -n "${TG_SIGN_IDENTITY:-}" ]]; then
   echo "==> 给 dmg 签名"
