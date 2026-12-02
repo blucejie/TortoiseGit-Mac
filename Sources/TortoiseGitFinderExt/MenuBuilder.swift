@@ -95,10 +95,10 @@ final class MenuFactory {
             return context.isInsideRepo && context.hasSelection
         case .singleSelectionOnly:
             return context.isInsideRepo && context.isSingle
-        case .multiFileSelection:
-            // 只看 URL 是否带目录尾斜杠，不 stat——Finder 右键要 5ms 内返回
+        case .selectionOnly:
+            // 目录也放行：选目录时的「差异」= 该目录下的全部改动。
+            // 只看 URL 是否带目录尾斜杠，不 stat——Finder 右键要 5ms 内返回。
             return context.isInsideRepo && context.hasSelection
-                && context.selection.allSatisfy { !$0.hasDirectoryPath }
         }
     }
 

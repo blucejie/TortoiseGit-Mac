@@ -194,7 +194,7 @@ struct DiffWindowView: View {
                                   selectedID: Binding(
                                       get: { session.mergeState.selectedFileID },
                                       set: { session.mergeState.selectedFileID = $0 }))
-                    .frame(minWidth: 160, idealWidth: 220, maxWidth: 420, maxHeight: .infinity)
+                    .frame(minWidth: 160, idealWidth: 220, maxWidth: 320, maxHeight: .infinity)
 
                 DiffMergeView(state: mergeState,
                               emptyText: session.isLoading ? "读取中…" : "没有差异",

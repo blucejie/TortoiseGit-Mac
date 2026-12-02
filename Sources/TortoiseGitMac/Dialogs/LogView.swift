@@ -482,6 +482,14 @@ struct LogView: View {
             NSPasteboard.general.setString(commit.subject, forType: .string)
         }
         Divider()
+        // 对齐 TortoiseGit 日志右键的「Compare with working tree」：
+        // 在提交行上是整份提交 ↔ 工作区（多文件窗口），在文件行上是单个文件。
+        Button("与工作区比较（此提交的所有文件）") {
+            DialogRouter.shared.openCompareWithWorktree(root: session.root,
+                                                        relativePath: "",
+                                                        commit: commit.hash)
+        }
+        Divider()
         if session.isComparing {
             // 对比态：点击的对象不是副选时可换副选 / 退出
             if session.comparisonHash != commit.hash {

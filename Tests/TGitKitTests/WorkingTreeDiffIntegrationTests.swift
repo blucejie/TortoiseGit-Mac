@@ -193,6 +193,29 @@ final class WorkingTreeDiffIntegrationTests: XCTestCase {
         XCTAssertTrue(comparison.diff.files.isEmpty, "内容相同应判为无差异，而不是「文件不存在」")
     }
 
+    /// 「与工作区比较」在提交行上使用时是整棵树：不传路径也要能列出所有改动的文件
+    func testCommitVsWorktreeWholeTreeWithoutPath() async throws {
+        try write("a\n", to: "a.txt")
+        try write("b\n", to: "sub/b.txt")
+        try await commitAll("初始")
+        let base = try await latestCommit()
+
+        try write("a changed\n", to: "a.txt")
+        try write("b changed\n", to: "sub/b.txt")
+
+        let diff = try await repository.diff(mode: .commitVsWorktree(base),
+                                             path: nil,
+                                             contextLines: GitRepository.fullContextLines)
+        XCTAssertEqual(diff.files.count, 2, "整棵树的比较应同时包含两个文件")
+        XCTAssertEqual(Set(diff.files.map(\.displayPath)), ["a.txt", "sub/b.txt"])
+
+        // 传目录时只比该目录下的文件（Finder 里右键文件夹的「差异」）
+        let subOnly = try await repository.diff(mode: .commitVsWorktree(base),
+                                                path: "sub",
+                                                contextLines: GitRepository.fullContextLines)
+        XCTAssertEqual(subOnly.files.map(\.displayPath), ["sub/b.txt"])
+    }
+
     // MARK: - 工作树读写
 
     func testReadWriteWorktreeFileKeepsFormat() async throws {

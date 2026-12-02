@@ -25,7 +25,9 @@ struct DiffMergeView: View {
 
     private var content: some View {
         GeometryReader { geo in
-            let paneWidth = max(320, (geo.size.width - 1) / 2)
+            // 下限只防「宽度为 0 时除出负数」；不能设大——多文件窗口左侧还有文件列表，
+            // 两栏各要 320 的话窗口一窄就会把右栏顶出可视区（内容直接被裁掉）。
+            let paneWidth = max(140, (geo.size.width - 1) / 2)
             // 正文可视宽度：栏宽减去行号列（横向滚动上限按它算）
             let textViewport = max(paneWidth - MergeRowView.lineNumberWidth, 1)
             // 内容比可视区矮时双向 ScrollView 会把内容竖直居中（看着像"悬在半空"），

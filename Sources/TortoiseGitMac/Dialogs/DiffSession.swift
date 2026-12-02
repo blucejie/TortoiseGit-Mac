@@ -96,9 +96,19 @@ final class DiffSession: ObservableObject {
     }
 
     var title: String {
-        let base = relativePaths.count == 1
-            ? relativePaths[0]
-            : "\(root.lastPathComponent)（\(relativePaths.count) 个文件）"
+        // 空路径 = 在仓库根/空白处右键，比较整个仓库
+        let base: String
+        if relativePaths.isEmpty {
+            if case .commitVsWorktree = target {
+                base = "全部文件"
+            } else {
+                base = "整个仓库"
+            }
+        } else if relativePaths.count == 1 {
+            base = relativePaths[0]
+        } else {
+            base = "\(root.lastPathComponent)（\(relativePaths.count) 个文件）"
+        }
         switch target {
         case .worktreeVsHead:
             return "\(base)（\(mode == .worktree ? "工作区" : "暂存区") ↔ HEAD）"
@@ -137,15 +147,17 @@ final class DiffSession: ObservableObject {
             var duration: TimeInterval = 0
             var notice: String?
 
-            for path in relativePaths {
+            // 没有指定路径 = 整个仓库（右键点在仓库根或空白处）
+            let targets: [String?] = relativePaths.isEmpty ? [nil] : relativePaths
+            for path in targets {
                 let (part, note) = try await loadOne(path: path, contextLines: contextLines)
                 merged.append(contentsOf: part.files)
                 duration += part.duration
                 if notice == nil, let note { notice = note }
             }
-            // 单文件且没有差异时，借用提示行说明"为什么是空的"
-            if merged.isEmpty, notice == nil, relativePaths.count == 1 {
-                notice = emptyNotice(for: relativePaths[0])
+            // 没有差异时，借用提示行说明"为什么是空的"
+            if merged.isEmpty, notice == nil, targets.count == 1 {
+                notice = emptyNotice(for: targets[0])
             }
             diff = UnifiedDiff(files: merged, rawText: "", duration: duration)
             noticeText = notice
@@ -159,22 +171,30 @@ final class DiffSession: ObservableObject {
         isLoading = false
     }
 
-    private func emptyNotice(for path: String) -> String? {
-        if case .worktreeVsHead = target, mode == .worktree {
-            let absolute = root.appendingPathComponent(path)
-            if !FileManager.default.fileExists(atPath: absolute.path) {
-                return "文件已从磁盘删除，无法显示逐行差异"
+    /// `path` 为 nil 表示整个仓库。
+    private func emptyNotice(for path: String?) -> String? {
+        if case .worktreeVsHead = target {
+            guard let path else {
+                return mode == .worktree ? "工作区没有未提交的改动。" : "暂存区没有待提交的改动。"
+            }
+            if mode == .worktree {
+                let absolute = root.appendingPathComponent(path)
+                if !FileManager.default.fileExists(atPath: absolute.path) {
+                    return "文件已从磁盘删除，无法显示逐行差异"
+                }
             }
         }
         return nil
     }
 
-    private func loadOne(path: String, contextLines: Int) async throws -> (UnifiedDiff, String?) {
+    private func loadOne(path: String?, contextLines: Int) async throws -> (UnifiedDiff, String?) {
         switch target {
         case .worktreeVsHead:
-            let absolute = root.appendingPathComponent(path)
-            if mode == .worktree, !FileManager.default.fileExists(atPath: absolute.path) {
-                return (.empty, "文件已从磁盘删除，无法显示逐行差异")
+            if let path, mode == .worktree {
+                let absolute = root.appendingPathComponent(path)
+                if !FileManager.default.fileExists(atPath: absolute.path) {
+                    return (.empty, "文件已从磁盘删除，无法显示逐行差异")
+                }
             }
             let gitMode: GitRepository.DiffMode = mode == .worktree ? .worktreeVsHead : .indexVsHead
             let diff = try await repository.diff(mode: gitMode, path: path,
@@ -194,6 +214,14 @@ final class DiffSession: ObservableObject {
             return (diff, note)
 
         case .commitVsWorktree(let commit):
+            guard let path else {
+                // 整个提交 ↔ 工作区（日志窗口在提交行上右键）
+                let diff = try await repository.diff(mode: .commitVsWorktree(commit),
+                                                     path: nil,
+                                                     options: mergeState.options,
+                                                     contextLines: contextLines)
+                return (diff, diff.files.isEmpty ? "该提交与工作区没有差异。" : nil)
+            }
             let comparison = try await repository.compareCommitVsWorktree(
                 commit: commit, path: path,
                 options: mergeState.options, contextLines: contextLines)

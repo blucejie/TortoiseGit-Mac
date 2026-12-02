@@ -133,7 +133,9 @@ final class DialogRouter {
                     valid = false
                 }
             case .compareWithWorktree:
-                if let revision, relative.count == 1 {
+                // 没有指定路径 = 整个提交与工作区比较（对齐 TortoiseGit 日志窗口在
+                // 提交行上的「与工作区比较」）；指定了就是一个文件。
+                if let revision, relative.count <= 1 {
                     target = .commitVsWorktree(commit: revision)
                 } else {
                     valid = false
