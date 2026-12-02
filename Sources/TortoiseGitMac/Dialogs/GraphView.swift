@@ -19,6 +19,21 @@ final class GraphSession: ObservableObject {
     @Published private(set) var selectedFiles: [CommitFileChange] = []
     let mergeState = DiffMergeState()
 
+    // MARK: 对比模式（对齐 TortoiseGit 的 Compare revisions，⌘ 点击第二个提交）
+
+    @Published private(set) var comparisonHash: String?
+    @Published private(set) var compareDiff: UnifiedDiff = .empty
+
+    var isComparing: Bool { comparisonHash != nil }
+
+    /// 对比区间：rows 从新到旧，索引大的为 older
+    var comparisonRange: (older: String, newer: String)? {
+        guard let a = selected?.hash, let b = comparisonHash,
+              let ia = rows.firstIndex(where: { $0.commit.hash == a }),
+              let ib = rows.firstIndex(where: { $0.commit.hash == b }) else { return nil }
+        return ia > ib ? (a, b) : (b, a)
+    }
+
     private var loadTask: Task<Void, Never>?
 
     init(root: URL, repository: GitRepository) {
@@ -57,6 +72,9 @@ final class GraphSession: ObservableObject {
     }
 
     func select(_ commit: CommitEntry) {
+        if isComparing {
+            Task { await exitComparison() }
+        }
         selected = commit
         detailLoading = true
         detail = .empty
@@ -76,15 +94,63 @@ final class GraphSession: ObservableObject {
         }
     }
 
-    /// 工具栏选项变化：git 参数变了就重新加载当前提交，否则只重算词级高亮。
-    func optionsChanged(_ options: DiffOptions) {
-        guard let commit = selected else { return }
-        Task {
+    // MARK: - 对比模式
+
+    /// ⌘ 点击（或右键菜单）：进入/切换/退出对比
+    func toggleComparison(with commit: CommitEntry) async {
+        switch CommitComparison.plan(comparisonHash: comparisonHash,
+                                     selectedHash: selected?.hash,
+                                     target: commit.hash) {
+        case .exit:
+            await exitComparison()
+        case .alreadyPrimary:
+            break // 版本图没有 notice 通道，点主选静默返回
+        case .becomePrimary:
+            select(commit) // 此刻 comparisonHash == nil，select 不会误触 exitComparison
+        case .becomeSecondary:
+            comparisonHash = commit.hash
             detailLoading = true
-            let diff = try? await repository.diff(mode: .commit(commit.hash), options: options)
+            await loadComparison()
+        }
+    }
+
+    func exitComparison() async {
+        comparisonHash = nil
+        compareDiff = .empty
+        // 恢复单提交视图
+        if let commit = selected {
+            let diff = try? await repository.diff(mode: .commit(commit.hash),
+                                                  options: mergeState.options)
             detail = diff ?? .empty
             mergeState.bindAndKeep(diff ?? .empty)
             detailLoading = false
+        }
+    }
+
+    private func loadComparison() async {
+        guard let range = comparisonRange else { detailLoading = false; return }
+        let diff = try? await repository.diff(mode: .range(range.older, range.newer),
+                                              options: mergeState.options)
+        compareDiff = diff ?? .empty
+        mergeState.bindAndKeep(compareDiff)
+        detailLoading = false
+    }
+
+    /// 工具栏选项变化：git 参数变了就重新加载，否则只重算词级高亮。
+    func optionsChanged(_ options: DiffOptions) {
+        if isComparing {
+            Task {
+                detailLoading = true
+                await loadComparison()
+            }
+        } else if let commit = selected {
+            Task {
+                detailLoading = true
+                let diff = try? await repository.diff(mode: .commit(commit.hash), options: options)
+                detail = diff ?? .empty
+                mergeState.bindAndKeep(diff ?? .empty)
+                detailLoading = false
+            }
         }
     }
 
@@ -112,26 +178,41 @@ final class GraphSession: ObservableObject {
 
 struct GraphView: View {
     @ObservedObject var session: GraphSession
+    @State private var cmdMonitor = CmdClickMonitor()
 
     var body: some View {
         DialogScaffold(icon: "point.topleft.down.curvedto.point.bottomright.up",
                        title: "版本图 — \(session.root.lastPathComponent)",
                        subtitle: session.rows.isEmpty ? "读取中…" : "\(session.rows.count) 个提交") {
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    searchBar
-                    Divider()
-                    if let error = session.errorText {
-                        EmptyHint(icon: "exclamationmark.triangle", text: "读取历史失败", detail: error)
-                    } else {
-                        commitList
-                    }
+            VStack(spacing: 0) {
+                if session.isComparing {
+                    comparisonBanner
                 }
-                .frame(width: 470)
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        searchBar
+                        Divider()
+                        if let error = session.errorText {
+                            EmptyHint(icon: "exclamationmark.triangle", text: "读取历史失败", detail: error)
+                        } else {
+                            commitList
+                        }
+                    }
+                    .frame(width: 470)
 
-                Divider()
+                    Divider()
 
-                detailPane
+                    detailPane
+                }
+            }
+            .background {
+                CmdClickWindowProbe(monitor: cmdMonitor)
+            }
+            .onAppear {
+                cmdMonitor.onCmdClick = { hash in
+                    guard let row = session.rows.first(where: { $0.commit.hash == hash }) else { return }
+                    Task { await session.toggleComparison(with: row.commit) }
+                }
             }
         } footer: {
             if session.hasMore {
@@ -183,6 +264,7 @@ struct GraphView: View {
 
     private func commitRow(_ row: GraphRow) -> some View {
         let isSelected = session.selected?.hash == row.commit.hash
+        let isComparisonSelected = session.comparisonHash == row.commit.hash
         return HStack(spacing: 6) {
             GraphCell(row: row)
                 .frame(width: session.width, height: 34)
@@ -212,9 +294,14 @@ struct GraphView: View {
         }
         .padding(.horizontal, 6)
         .frame(height: 34)
-        .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
+        .background(rowBackground(isSelected: isSelected,
+                                  isComparisonSelected: isComparisonSelected))
         .contentShape(Rectangle())
+        // 普通点击只做主选；⌘ 点击由 CmdClickMonitor 在事件分发前截获
         .onTapGesture { session.select(row.commit) }
+        .background {
+            CmdClickFrameReader(hash: row.commit.hash, monitor: cmdMonitor)
+        }
         .contextMenu {
             Button("复制提交号") {
                 NSPasteboard.general.clearContents()
@@ -223,6 +310,23 @@ struct GraphView: View {
             Button("复制提交信息") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(row.commit.subject, forType: .string)
+            }
+            Divider()
+            if session.isComparing {
+                if session.comparisonHash != row.commit.hash {
+                    Button("切换对比对象") {
+                        Task { await session.toggleComparison(with: row.commit) }
+                    }
+                    .disabled(session.selected?.hash == row.commit.hash)
+                }
+                Button("退出对比模式") {
+                    Task { await session.exitComparison() }
+                }
+            } else {
+                Button("与所选版本对比") {
+                    Task { await session.toggleComparison(with: row.commit) }
+                }
+                .disabled(session.selected?.hash == row.commit.hash)
             }
             Divider()
             Button("查看该提交的日志") {
@@ -235,6 +339,51 @@ struct GraphView: View {
                 }
             }
         }
+    }
+
+    /// 主选蓝色 / 对比副选橙色
+    private func rowBackground(isSelected: Bool, isComparisonSelected: Bool) -> Color {
+        if isSelected { return Color.accentColor.opacity(0.12) }
+        if isComparisonSelected { return Color.orange.opacity(0.15) }
+        return .clear
+    }
+
+    /// 对比模式横幅
+    private var comparisonBanner: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.left.arrow.right.circle.fill")
+                .foregroundStyle(Color.accentColor)
+                .font(.system(size: 11))
+            Text("对比模式")
+                .font(.system(size: 10.5, weight: .semibold))
+            if let range = session.comparisonRange {
+                Text("\(String(range.older.prefix(8))) ↔ \(String(range.newer.prefix(8)))")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            if !session.compareDiff.isEmpty {
+                Text("\(session.compareDiff.files.count) 个文件 · +\(session.compareDiff.totalAdded) −\(session.compareDiff.totalDeleted)")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Text("⌘ 点击其他提交可更换对比对象")
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+            Spacer()
+            Button {
+                Task { await session.exitComparison() }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "xmark.circle.fill")
+                    Text("退出对比")
+                }
+                .font(.system(size: 10))
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Color.accentColor.opacity(0.10))
     }
 
     private var detailPane: some View {

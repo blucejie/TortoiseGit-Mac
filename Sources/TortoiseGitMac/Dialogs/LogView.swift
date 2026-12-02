@@ -329,6 +329,7 @@ struct LogView: View {
     @State private var pendingRevert: CommitEntry?
     @State private var pendingCheckout: CheckoutRequest?
     @State private var pendingRestore: (path: String, hash: String)?
+    @State private var cmdMonitor = CmdClickMonitor()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -346,6 +347,15 @@ struct LogView: View {
                     .frame(minWidth: 320, idealWidth: 400)
                 detailPane
                     .frame(minWidth: 420)
+            }
+        }
+        .background {
+            CmdClickWindowProbe(monitor: cmdMonitor)
+        }
+        .onAppear {
+            cmdMonitor.onCmdClick = { hash in
+                guard let commit = session.visibleCommits.first(where: { $0.hash == hash }) else { return }
+                Task { await session.toggleComparison(with: commit) }
             }
         }
         .frame(minWidth: 980, minHeight: 600)
@@ -557,19 +567,17 @@ struct LogView: View {
                               isComparisonSelected: session.comparisonHash == commit.hash,
                               isMergeChild: commit.isMerge)
                         .contentShape(Rectangle())
-                        // 左键点击（含 ⌘）由 RowClickReporter 在 AppKit 层接管分流；
-                        // onTapGesture 仅作兜底（若 AppKit 层未接管，⌘ 点击会退化为普通选中）。
+                        // ⌘ 点击由 CmdClickMonitor 在事件分发前截获（SwiftUI 手势层
+                        // 会吞掉带修饰键的 tap，行内 NSViewRepresentable 收不到）。
+                        // 普通点击走 onTapGesture。
                         .onTapGesture {
                             Task { await session.select(commit: commit) }
                         }
                         .contextMenu {
                             commitContextMenu(commit)
                         }
-                        .overlay {
-                            RowClickReporter(
-                                onPlainClick: { Task { await session.select(commit: commit) } },
-                                onCmdClick: { Task { await session.toggleComparison(with: commit) } }
-                            )
+                        .background {
+                            CmdClickFrameReader(hash: commit.hash, monitor: cmdMonitor)
                         }
                         .task {
                             await session.loadMoreIfNeeded(current: commit)
