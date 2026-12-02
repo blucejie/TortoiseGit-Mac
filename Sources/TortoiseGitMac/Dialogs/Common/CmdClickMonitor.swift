@@ -47,6 +47,8 @@ final class CmdClickMonitor {
     /// 合成点击事件且不带修饰键（实测 flags=0x0，连全局状态都读到 0），
     /// 但修饰键本身的 flagsChanged 事件是正常到达的，所以自己记状态。
     private var cmdHeld = false
+    private var lastClickTime: TimeInterval = 0
+    private var lastClickPoint: CGPoint = .zero
 
     /// ⌘ 点击命中某一行时回调（参数为该行的提交哈希）
     var onCmdClick: ((String) -> Void)?
@@ -104,14 +106,28 @@ final class CmdClickMonitor {
               hasCmd
         else { return event }
 
-        // 坐标转换：locationInWindow 是 AppKit 的「左下角原点、y 向上」；
-        // SwiftUI 的 .global 帧是「左上角原点（内容区）、y 向下」。必须换算，
-        // 否则 contains 永远不命中（此前 ⌘ 点击失效即此原因）。
+        // 坐标转换：这些窗口的 contentView 是 SwiftUI hosting 根视图，已翻转
+        // （原点在左上、y 向下，与 SwiftUI .global 一致）；非翻转容器才需要 y 翻转。
         guard let contentView = attachedWindow?.contentView else { return event }
         let inContent = contentView.convert(event.locationInWindow, from: nil)
-        let point = CGPoint(x: inContent.x,
-                            y: contentView.bounds.height - inContent.y)
-        ClickDiag.write("⌘-click windowPt=\(event.locationInWindow) swiftUIPt=\(point) frames=\(frames.count) contentH=\(contentView.bounds.height)")
+        let point = contentView.isFlipped
+            ? inContent
+            : CGPoint(x: inContent.x, y: contentView.bounds.height - inContent.y)
+
+        // 合成点击常会重复投递同一位置的 mouseDown（实测同点双发）。
+        // 重复投递只吞掉，不重复触发回调，否则「进入对比→立刻退出」来回抖。
+        let now = CACurrentMediaTime()
+        let isDuplicate = now - lastClickTime < 0.2
+            && abs(point.x - lastClickPoint.x) < 2
+            && abs(point.y - lastClickPoint.y) < 2
+        lastClickTime = now
+        lastClickPoint = point
+        if isDuplicate {
+            ClickDiag.write("duplicate ⌘-click swallowed pt=\(point)")
+            return nil
+        }
+
+        ClickDiag.write("⌘-click swiftUIPt=\(point) frames=\(frames.count) flipped=\(contentView.isFlipped)")
         for (hash, frame) in frames where frame.contains(point) {
             ClickDiag.write("hit row \(hash.prefix(8)) frame=\(frame)")
             onCmdClick?(hash)

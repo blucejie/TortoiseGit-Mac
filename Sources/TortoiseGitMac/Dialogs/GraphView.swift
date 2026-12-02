@@ -72,10 +72,18 @@ final class GraphSession: ObservableObject {
     }
 
     func select(_ commit: CommitEntry) {
-        if isComparing {
+        // 对比模式下普通点击只换主选（不退出对比，防合成事件覆盖对比状态）；
+        // 点到对比副选自己 → 退出对比并选中它。
+        if isComparing && commit.hash == comparisonHash {
+            selected = commit
             Task { await exitComparison() }
+            return
         }
         selected = commit
+        if isComparing {
+            Task { await loadComparison() }
+            return
+        }
         detailLoading = true
         detail = .empty
         selectedFiles = []

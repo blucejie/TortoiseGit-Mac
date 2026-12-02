@@ -102,21 +102,24 @@ final class LogSession: ObservableObject {
     }
 
     func select(commit: CommitEntry) async {
-        if comparisonHash != nil {
-            await exitComparison()
-            if selectedHash == commit.hash {
-                // 恢复单提交视图：重新加载当前文件
-                if let file = lastSelectedFile {
-                    await select(file: file, in: commit.hash)
-                }
-                return
-            }
-        }
+        // 对比模式下普通点击只换主选（对比区间随之更新），不退出对比；
+        // 退出对比只能通过：⌘ 再点副选 / 对比横幅的退出按钮 / 右键菜单。
+        // （部分鼠标合成事件会绕过 CmdClickMonitor 直达 SwiftUI tap，
+        //   如果在这里退出对比，⌘ 点击会被普通选中覆盖掉。）
         guard selectedHash != commit.hash else { return }
         selectedHash = commit.hash
         changes = []
         diff = .empty
         selectedPath = nil
+        if isComparing {
+            // 点到对比副选自己 → 等价于退出对比并选中它
+            if commit.hash == comparisonHash {
+                await exitComparison()
+                return
+            }
+            await loadComparison()
+            return
+        }
         do {
             let files = try await repository.files(inCommit: commit.hash)
             changes = files
