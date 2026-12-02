@@ -73,6 +73,7 @@ struct ContentView: View {
         }
         .frame(minWidth: 760, minHeight: 640)
         .background(Color(nsColor: .windowBackgroundColor))
+        .background(DashboardWindowProbe())
     }
 
     // MARK: - 头部
@@ -271,6 +272,27 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxHeight: 220, alignment: .top)
+            }
+        }
+    }
+}
+
+// MARK: - 窗口探针
+
+/// 把承载 ContentView 的 NSWindow 报告给 `MainWindowPolicy`。
+///
+/// SwiftUI 的 `WindowGroup` 不给窗口起标识，而从 Finder 右键唤起时又要能认出
+/// 「这个窗口是启动副作用」，所以插一个零尺寸的探针视图，在挂到窗口上的一瞬间登记。
+struct DashboardWindowProbe: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { ProbeView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class ProbeView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            MainActor.assumeIsolated {
+                MainWindowPolicy.shared.attachDashboard(window)
             }
         }
     }

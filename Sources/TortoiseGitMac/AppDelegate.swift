@@ -2,6 +2,11 @@ import AppKit
 import TGitCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        MainWindowPolicy.shared.install()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 保证从 Finder 唤起时窗口能上前台
         NSApp.setActivationPolicy(.regular)
@@ -13,16 +18,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for url in urls {
             AppModel.shared.handle(url: url)
         }
+        // 这里以前会遍历所有窗口 makeKeyAndOrderFront —— 那是「右键打开日志却
+        // 额外弹出一个控制面板」的直接原因之一：控制面板也被一起拎到前台。
+        // 现在只激活进程，具体哪个窗口上前由 DialogRouter / MainWindowPolicy 决定。
         NSApp.activate(ignoringOtherApps: true)
-        for window in NSApp.windows where window.canBecomeMain {
-            window.makeKeyAndOrderFront(nil)
-        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            for window in sender.windows { window.makeKeyAndOrderFront(nil) }
+        // 已经有可见窗口（通常就是刚打开的对话框）：只把它们带到前面。
+        // 不能顺手把藏起来的控制面板放出来——用户点 Dock 只是想回到那个对话框。
+        if flag { return true }
+
+        // 一个窗口都没有：点 Dock 说明用户要看主界面。
+        if MainWindowPolicy.shared.reopenDashboardIfHidden() {
+            return false
         }
+        MainWindowPolicy.shared.userWantsDashboard()
         return true
     }
 

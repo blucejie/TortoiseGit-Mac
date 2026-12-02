@@ -107,6 +107,12 @@ final class AppModel: ObservableObject {
         refreshHeartbeat()
     }
 
+    /// 用户主动要打开控制面板（菜单项 / Dock 图标）。会被算作「不是启动副作用」，
+    /// 之后从 Finder 右键开对话框也不会再把它藏起来。
+    func showDashboard() {
+        MainWindowPolicy.shared.userWantsDashboard()
+    }
+
     func refresh() {
         repos = channel.readRegistry().repos
         coordinator?.apply(repos: repos)
@@ -293,20 +299,23 @@ final class AppModel: ObservableObject {
             // 从某个仓库的右键菜单进来就开该仓库的设置（能读能写仓库级配置），
             // 否则开全局设置。
             if let target = link.root ?? link.paths.first {
-                DialogRouter.shared.open(verb: .settings, root: resolveRepoRoot(for: target))
+                openDialog(verb: .settings, root: resolveRepoRoot(for: target))
             } else {
+                MainWindowPolicy.shared.noteDialogURL()
                 DialogRouter.shared.openGlobalSettings()
             }
         case .terminal:
             if let root = link.root ?? link.paths.first { openTerminal(at: root) }
         case .clone:
+            MainWindowPolicy.shared.noteDialogURL()
             DialogRouter.shared.openClone()
         case .initRepo:
+            MainWindowPolicy.shared.noteDialogURL()
             DialogRouter.shared.openInit(directory: link.root ?? link.paths.first)
         case .about:
-            DialogRouter.shared.open(verb: .about, root: link.root ?? demoDirectory)
+            openDialog(verb: .about, root: link.root ?? demoDirectory)
         case .help:
-            DialogRouter.shared.open(verb: .help, root: link.root ?? demoDirectory)
+            openDialog(verb: .help, root: link.root ?? demoDirectory)
         default:
             // 其余动词一律落到对应的 TortoiseGit 式对话框
             guard let target = link.root ?? link.paths.first else {
@@ -317,8 +326,15 @@ final class AppModel: ObservableObject {
             let repoRoot = resolveRepoRoot(for: target)
             append("打开「\(verbTitle(link.verb))」：\(repoRoot.path)", error: false)
             DispatchJournal.append("打开窗口 \(link.verb.rawValue) → \(repoRoot.path)", in: channel, source: "APP")
-            DialogRouter.shared.open(verb: link.verb, root: repoRoot, paths: link.paths)
+            openDialog(verb: link.verb, root: repoRoot, paths: link.paths)
         }
+    }
+
+    /// 打开对话框前先告诉窗口策略：这次唤起是「为了看对话框」，
+    /// 启动时顺带创建的控制面板不该留在屏幕上。
+    private func openDialog(verb: TGVerb, root: URL, paths: [URL] = []) {
+        MainWindowPolicy.shared.noteDialogURL()
+        DialogRouter.shared.open(verb: verb, root: root, paths: paths)
     }
 
     /// 右键菜单传来的可能是仓库内的子目录或某个文件，统一归到仓库根。

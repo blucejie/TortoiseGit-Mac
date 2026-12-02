@@ -16,6 +16,8 @@ struct TortoiseGitMacApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("TortoiseGit") {
+                Button("打开主窗口") { AppModel.shared.showDashboard() }
+                    .keyboardShortcut("0", modifiers: .command)
                 Button("设置…") { AppModel.shared.handle(url: settingsURL()) }
                     .keyboardShortcut(",", modifiers: .command)
                 Button("打开扩展管理界面") { AppModel.shared.openExtensionManagement() }
