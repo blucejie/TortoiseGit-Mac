@@ -60,7 +60,7 @@ final class CmdClickMonitor {
     func attach(to window: NSWindow?) {
         attachedWindow = window
         guard monitor == nil, window != nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .flagsChanged]) { [weak self] event in
             guard let self else { return event }
             return MainActor.assumeIsolated {
                 self.intercept(event)
@@ -78,6 +78,11 @@ final class CmdClickMonitor {
 
     /// 返回 nil 表示吞掉事件（不让 SwiftUI 再做普通选中）
     private func intercept(_ event: NSEvent) -> NSEvent? {
+        if event.type == .flagsChanged {
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            ClickDiag.write("flagsChanged flags=0x\(String(flags.rawValue, radix: 16))")
+            return event
+        }
         guard event.type == .leftMouseDown else { return event }
 
         // 无条件记录每个左键点击，用于定位事件是否流经监听器
