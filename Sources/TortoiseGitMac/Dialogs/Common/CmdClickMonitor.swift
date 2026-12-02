@@ -73,15 +73,21 @@ final class CmdClickMonitor {
         if let monitor {
             NSEvent.removeMonitor(monitor)
         }
+        ClickDiag.write("deinit（实例被释放，可能是视图重建）")
     }
 
     /// 返回 nil 表示吞掉事件（不让 SwiftUI 再做普通选中）
     private func intercept(_ event: NSEvent) -> NSEvent? {
-        guard event.type == .leftMouseDown,
-              event.window === attachedWindow,
-              event.modifierFlags
-                  .intersection(.deviceIndependentFlagsMask)
-                  .contains(.command)
+        guard event.type == .leftMouseDown else { return event }
+
+        // 无条件记录每个左键点击，用于定位事件是否流经监听器
+        let hasCmd = event.modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .contains(.command)
+        ClickDiag.write("mouseDown winMatch=\(event.window === attachedWindow) cmd=\(hasCmd) pt=\(event.locationInWindow)")
+
+        guard event.window === attachedWindow,
+              hasCmd
         else { return event }
 
         // 坐标转换：locationInWindow 是 AppKit 的「左下角原点、y 向上」；
