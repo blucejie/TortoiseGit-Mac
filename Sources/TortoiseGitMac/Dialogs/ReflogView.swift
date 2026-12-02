@@ -53,7 +53,8 @@ final class ReflogSession: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             let diff = try? await self.repository.diff(mode: .commit(entry.hash),
-                                                       options: self.mergeState.options)
+                                                       options: self.mergeState.options,
+                                                       contextLines: GitRepository.fullContextLines)
             self.detail = diff ?? .empty
             self.mergeState.bindAndKeep(diff ?? .empty)
             self.detailLoading = false
@@ -65,7 +66,8 @@ final class ReflogSession: ObservableObject {
         guard let entry = selected else { return }
         Task {
             detailLoading = true
-            let diff = try? await repository.diff(mode: .commit(entry.hash), options: options)
+            let diff = try? await repository.diff(mode: .commit(entry.hash), options: options,
+                                                  contextLines: GitRepository.fullContextLines)
             detail = diff ?? .empty
             mergeState.bindAndKeep(diff ?? .empty)
             detailLoading = false

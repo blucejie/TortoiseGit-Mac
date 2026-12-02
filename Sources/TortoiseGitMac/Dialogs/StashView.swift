@@ -45,7 +45,9 @@ final class StashSession: DialogSession {
     func loadPreview() async {
         guard let index = selectedIndex else { preview = .empty; mergeState.bindAndKeep(.empty); return }
         detailLoading = true
-        let diff = (try? await repository.stashDiff(index: index, options: mergeState.options)) ?? .empty
+        let diff = (try? await repository.stashDiff(index: index,
+                                                    options: mergeState.options,
+                                                    contextLines: GitRepository.fullContextLines)) ?? .empty
         preview = diff
         mergeState.bindAndKeep(diff)
         lastGitArguments = mergeState.options.gitArguments

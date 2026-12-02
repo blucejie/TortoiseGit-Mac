@@ -231,8 +231,36 @@ final class GitRepositoryIntegrationTests: XCTestCase {
         XCTAssertEqual(relaxed.files.count, 1, "真实内容改动不应被 -w 吞掉")
     }
 
-    // MARK: - 日志窗口操作（对齐 TortoiseGit）
+    /// 双栏整文件视图：`fullContextLines` 必须把未改动的行也带出来
+    func testDiffFullContextIncludesUnchangedLines() async throws {
+        let original = (1...10).map { "line \($0)" }.joined(separator: "\n") + "\n"
+        try write(original, to: "full.txt")
+        _ = try await repository.stage(paths: ["full.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "初始"))
 
+        try write(original.replacingOccurrences(of: "line 5", with: "line five"), to: "full.txt")
+
+        // 默认 -U3：只有改动附近几行
+        let standard = try await repository.diff(mode: .worktreeVsHead)
+        XCTAssertEqual(standard.files[0].hunks.count, 1)
+        XCTAssertLessThan(standard.files[0].hunks[0].lines.count, 10)
+
+        // 整文件上下文：10 行全在，且合并成单块
+        let full = try await repository.diff(mode: .worktreeVsHead,
+                                             contextLines: GitRepository.fullContextLines)
+        XCTAssertEqual(full.files[0].hunks.count, 1)
+        let texts = full.files[0].hunks[0].lines.map(\.text)
+        XCTAssertEqual(texts.first, "line 1")
+        XCTAssertEqual(texts.last, "line 10")
+        XCTAssertTrue(texts.contains("line five"))
+
+        // 双栏模型也应铺满整文件：9 行上下文 + 1 删 1 增
+        let rows = SideBySideDiff.build(from: full).files[0].rows
+        XCTAssertEqual(rows.filter { $0.kind == .context }.count, 9)
+        XCTAssertEqual(rows.filter { $0.kind == .changed }.count, 1)
+    }
+
+    // MARK: - 日志窗口操作（对齐 TortoiseGit）
     /// 三种重置模式：hard 丢弃全部、soft 进暂存区、mixed 进工作区
     func testResetModes() async throws {
         try write("v1\n", to: "r.txt")

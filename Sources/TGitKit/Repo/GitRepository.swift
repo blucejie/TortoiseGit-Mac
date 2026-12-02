@@ -223,9 +223,27 @@ public actor GitRepository {
         case range(String, String)
     }
 
-    public func diff(mode: DiffMode, path: String? = nil, options: DiffOptions = .default) async throws -> UnifiedDiff {
+    /// 标准上下文行数（git 默认值）。补丁、导出等「只要改动」的场景用它。
+    public static let standardContextLines = 3
+
+    /// 整文件上下文。
+    ///
+    /// `git diff` 没有「显示整个文件」的开关，只能给一个足够大的 `-U`，
+    /// 让所有 hunk 合并成覆盖全文的单块——这样双栏视图就能像 TortoiseGitMerge
+    /// 一样把未改动的行也铺出来。文件行数超过 `SideBySideDiff.maxRows` 时由视图层截断。
+    public static let fullContextLines = 100_000
+
+    /// - Parameters:
+    ///   - options: 忽略空白/行尾等开关
+    ///   - contextLines: 每个 hunk 的上下文行数。双栏整文件视图传 `fullContextLines`；
+    ///     默认 3 行，与 `git diff` 原生行为一致。
+    public func diff(mode: DiffMode,
+                     path: String? = nil,
+                     options: DiffOptions = .default,
+                     contextLines: Int = GitRepository.standardContextLines) async throws -> UnifiedDiff {
+        let context = "-U\(contextLines)"
         var args = ["--no-optional-locks", "-c", "core.quotepath=false", "diff",
-                    "--no-color", "--no-ext-diff", "-U3", "--find-renames"]
+                    "--no-color", "--no-ext-diff", context, "--find-renames"]
         args += options.gitArguments
 
         var acceptsPathArgument = true
@@ -238,12 +256,12 @@ public actor GitRepository {
             args.append("HEAD")
         case .commit(let hash):
             args = ["--no-optional-locks", "-c", "core.quotepath=false", "show",
-                    "--no-color", "--no-ext-diff", "--format=", "-U3",
+                    "--no-color", "--no-ext-diff", "--format=", context,
                     "--find-renames", hash]
             args += options.gitArguments
         case .commitFile(let hash, let file):
             args = ["--no-optional-locks", "-c", "core.quotepath=false", "show",
-                    "--no-color", "--no-ext-diff", "--format=", "-U3",
+                    "--no-color", "--no-ext-diff", "--format=", context,
                     "--find-renames", hash, "--", file]
             args += options.gitArguments
             // 路径已经在模式里给过了，不能再追加
@@ -263,11 +281,13 @@ public actor GitRepository {
     }
 
     /// 未跟踪文件没有 `git diff` 结果，用 `--no-index` 对着 /dev/null 造一份。
-    public func diffForUntracked(path: String, options: DiffOptions = .default) async throws -> UnifiedDiff {
+    public func diffForUntracked(path: String,
+                                 options: DiffOptions = .default,
+                                 contextLines: Int = GitRepository.standardContextLines) async throws -> UnifiedDiff {
         let absolute = root.appendingPathComponent(path).path
         let result = try await executor.run(
             ["--no-optional-locks", "-c", "core.quotepath=false", "diff",
-             "--no-color", "--no-ext-diff", "--no-index", "-U3"]
+             "--no-color", "--no-ext-diff", "--no-index", "-U\(contextLines)"]
             + options.gitArguments
             + ["--", "/dev/null", absolute],
             in: root, timeout: 60)

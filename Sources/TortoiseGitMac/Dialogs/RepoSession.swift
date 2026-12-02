@@ -184,21 +184,25 @@ final class RepoSession: ObservableObject {
                 switch entry.kind {
                 case .untracked:
                     diff = try await repository.diffForUntracked(path: entry.path,
-                                                                 options: mergeState.options)
+                                                                 options: mergeState.options,
+                                                                 contextLines: GitRepository.fullContextLines)
                 case .ignored:
                     diff = .empty
                 case .tracked:
                     // 已暂存且工作区无改动 → 看暂存区；否则看工作区 vs HEAD
                     if entry.hasIndexChange && !entry.hasWorktreeChange {
                         diff = try await repository.diff(mode: .indexVsHead, path: entry.path,
-                                                         options: mergeState.options)
+                                                         options: mergeState.options,
+                                                         contextLines: GitRepository.fullContextLines)
                     } else {
                         diff = try await repository.diff(mode: .worktreeVsHead, path: entry.path,
-                                                         options: mergeState.options)
+                                                         options: mergeState.options,
+                                                         contextLines: GitRepository.fullContextLines)
                     }
                 case .unmerged:
                     diff = try await repository.diff(mode: .worktreeVsHead, path: entry.path,
-                                                     options: mergeState.options)
+                                                     options: mergeState.options,
+                                                     contextLines: GitRepository.fullContextLines)
                 }
                 guard !Task.isCancelled else { return }
                 preview = diff

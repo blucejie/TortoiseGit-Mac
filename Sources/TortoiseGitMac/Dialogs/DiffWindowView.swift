@@ -50,6 +50,10 @@ final class DiffSession: ObservableObject {
     func load() async {
         isLoading = true
         errorText = nil
+        // 双栏视图要铺满整个文件；「原始补丁」只要改动行，保持 -U3 的原生形态
+        let contextLines = style == .merge
+            ? GitRepository.fullContextLines
+            : GitRepository.standardContextLines
         do {
             let gitMode: GitRepository.DiffMode = mode == .worktree ? .worktreeVsHead : .indexVsHead
             if relativePaths.count == 1 {
@@ -61,14 +65,16 @@ final class DiffSession: ObservableObject {
                     errorText = "文件已从磁盘删除，无法显示逐行差异"
                 } else {
                     diff = try await repository.diff(mode: gitMode, path: path,
-                                                     options: mergeState.options)
+                                                     options: mergeState.options,
+                                                     contextLines: contextLines)
                 }
             } else {
                 var merged: [FileDiff] = []
                 var duration: TimeInterval = 0
                 for path in relativePaths {
                     let part = try await repository.diff(mode: gitMode, path: path,
-                                                         options: mergeState.options)
+                                                         options: mergeState.options,
+                                                         contextLines: contextLines)
                     merged.append(contentsOf: part.files)
                     duration += part.duration
                 }

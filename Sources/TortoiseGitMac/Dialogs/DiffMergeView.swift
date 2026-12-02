@@ -86,8 +86,9 @@ struct MergeRowView: View {
             .font(.system(size: 10.5, design: .monospaced))
             .foregroundStyle(DiffTheme.hunkHeaderText)
             .lineLimit(1)
-            .frame(width: paneWidth * 2, alignment: .leading)
+            .truncationMode(.middle)
             .padding(.horizontal, 8)
+            .frame(width: paneWidth * 2, alignment: .leading)
             .padding(.vertical, 2)
             .background(DiffTheme.hunkHeaderBackground)
     }
@@ -101,7 +102,7 @@ struct MergeRowView: View {
     }
 
     private var pairRow: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 0) {
             pane(row.left, side: .old)
             Rectangle()
                 .fill(Color(nsColor: .separatorColor))
@@ -134,6 +135,10 @@ struct MergeRowView: View {
             }
         }
         .frame(width: paneWidth, alignment: .leading)
+        // 对侧换行后本侧只有一行时，背景要铺满整行，否则行内会出现断续的色块
+        .frame(maxHeight: .infinity, alignment: .top)
+        // 兜底：极端长串（无可断行点）也不能画到隔壁栏去
+        .clipped()
         .background(background(for: cell))
     }
 
@@ -172,12 +177,15 @@ struct MergeRowView: View {
         }
     }
 
+    /// 行文本。栏内换行（不横向溢出）：差异工具里一行日志动辄几百字符，
+    /// 横向滚动在双栏布局下会让两栏错位，换行才是能读完全文的做法。
     private func plainText(_ text: String) -> some View {
         Text(text.isEmpty ? " " : text)
             .font(.system(size: 11.5, design: .monospaced))
             .textSelection(.enabled)
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.trailing, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// 词级高亮：`.changed` 段涂更深色块，其余保持原色。
@@ -185,8 +193,9 @@ struct MergeRowView: View {
         tokensText(tokens, isDeletedSide: isDeletedSide)
             .font(.system(size: 11.5, design: .monospaced))
             .textSelection(.enabled)
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.trailing, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tokensText(_ tokens: [InlineToken], isDeletedSide: Bool) -> Text {

@@ -91,7 +91,8 @@ final class GraphSession: ObservableObject {
         loadTask = Task { [weak self] in
             guard let self else { return }
             async let diff = try? self.repository.diff(mode: .commit(commit.hash),
-                                                       options: self.mergeState.options)
+                                                       options: self.mergeState.options,
+                                                       contextLines: GitRepository.fullContextLines)
             async let files = try? self.repository.files(inCommit: commit.hash)
             let (d, f) = await (diff, files)
             guard !Task.isCancelled else { return }
@@ -128,7 +129,8 @@ final class GraphSession: ObservableObject {
         // 恢复单提交视图
         if let commit = selected {
             let diff = try? await repository.diff(mode: .commit(commit.hash),
-                                                  options: mergeState.options)
+                                                  options: mergeState.options,
+                                                  contextLines: GitRepository.fullContextLines)
             detail = diff ?? .empty
             mergeState.bindAndKeep(diff ?? .empty)
             detailLoading = false
@@ -138,7 +140,8 @@ final class GraphSession: ObservableObject {
     private func loadComparison() async {
         guard let range = comparisonRange else { detailLoading = false; return }
         let diff = try? await repository.diff(mode: .range(range.older, range.newer),
-                                              options: mergeState.options)
+                                              options: mergeState.options,
+                                              contextLines: GitRepository.fullContextLines)
         compareDiff = diff ?? .empty
         mergeState.bindAndKeep(compareDiff)
         detailLoading = false
@@ -154,7 +157,8 @@ final class GraphSession: ObservableObject {
         } else if let commit = selected {
             Task {
                 detailLoading = true
-                let diff = try? await repository.diff(mode: .commit(commit.hash), options: options)
+                let diff = try? await repository.diff(mode: .commit(commit.hash), options: options,
+                                                      contextLines: GitRepository.fullContextLines)
                 detail = diff ?? .empty
                 mergeState.bindAndKeep(diff ?? .empty)
                 detailLoading = false

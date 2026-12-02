@@ -178,7 +178,8 @@ final class LogSession: ObservableObject {
         guard let range = comparisonRange else { return }
         do {
             let result = try await repository.diff(mode: .range(range.older, range.newer),
-                                                   options: mergeState.options)
+                                                   options: mergeState.options,
+                                                   contextLines: GitRepository.fullContextLines)
             compareDiff = result
             lastGitArguments = mergeState.options.gitArguments
         } catch {
@@ -202,7 +203,8 @@ final class LogSession: ObservableObject {
             guard let self else { return }
             do {
                 let result = try await repository.diff(mode: .commitFile(hash, file.path),
-                                                       options: mergeState.options)
+                                                       options: mergeState.options,
+                                                       contextLines: GitRepository.fullContextLines)
                 guard !Task.isCancelled else { return }
                 diff = result
                 mergeState.bindAndKeep(result)
