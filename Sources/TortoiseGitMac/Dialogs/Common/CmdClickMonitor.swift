@@ -1,9 +1,31 @@
 import AppKit
 import SwiftUI
-import os.log
+import Foundation
 
-/// 诊断日志：Console.app 过滤 `category == "tgit.debug"` 可确认点击事件是否到达。
-private let clickLog = Logger(subsystem: "com.tortoisesgitmac", category: "tgit.debug")
+/// 文件诊断日志：统一日志库在受限环境读不到，直接落盘到 /tmp 便于排查。
+private enum ClickDiag {
+    static let url = URL(fileURLWithPath: "/tmp/tgit-cmdclick-debug.log")
+
+    static func write(_ text: String) {
+        let stamp = { () -> String in
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm:ss.SSS"
+            return f.string(from: Date())
+        }()
+        let line = "[\(stamp)] \(text)\n"
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            if handle.seekToEndOfFile() > 2_000_000 { // 防无限增长
+                try? FileManager.default.removeItem(at: url)
+                try? line.write(to: url, atomically: true, encoding: .utf8)
+                return
+            }
+            handle.write(line.data(using: .utf8)!)
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+}
 
 /// ⌘-点击监听器：在事件分发前截获带 ⌘ 的左键点击，按注册的行帧定位到提交。
 ///
@@ -24,6 +46,9 @@ final class CmdClickMonitor {
     var onCmdClick: ((String) -> Void)?
 
     func setFrame(_ frame: CGRect, for hash: String) {
+        if frames.isEmpty {
+            ClickDiag.write("first frame hash=\(hash.prefix(8)) frame=\(frame)")
+        }
         frames[hash] = frame
     }
 
@@ -41,7 +66,7 @@ final class CmdClickMonitor {
                 self.intercept(event)
             }
         }
-        clickLog.notice("CmdClickMonitor attached to \(String(describing: window?.frame), privacy: .public)")
+        ClickDiag.write("attached window=\(String(describing: window?.frame)) monitor=\(monitor != nil)")
     }
 
     deinit {
@@ -66,9 +91,9 @@ final class CmdClickMonitor {
         let inContent = contentView.convert(event.locationInWindow, from: nil)
         let point = CGPoint(x: inContent.x,
                             y: contentView.bounds.height - inContent.y)
-        clickLog.notice("CmdClickMonitor ⌘-click at \(String(describing: point), privacy: .public), frames=\(self.frames.count, privacy: .public)")
+        ClickDiag.write("⌘-click windowPt=\(event.locationInWindow) swiftUIPt=\(point) frames=\(frames.count) contentH=\(contentView.bounds.height)")
         for (hash, frame) in frames where frame.contains(point) {
-            clickLog.notice("CmdClickMonitor hit row \(hash.prefix(8), privacy: .public)")
+            ClickDiag.write("hit row \(hash.prefix(8)) frame=\(frame)")
             onCmdClick?(hash)
             return nil
         }
