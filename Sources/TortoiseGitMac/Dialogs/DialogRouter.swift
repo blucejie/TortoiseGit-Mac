@@ -140,6 +140,12 @@ final class DialogRouter {
                 } else {
                     valid = false
                 }
+            case .diff:
+                // 选中恰好两个文件时按 TortoiseGit 的语义直接互相比（A ↔ B），
+                // 而不是各自与 HEAD 比；三个以上仍然逐个与 HEAD 比。
+                if relative.count == 2, Self.areRegularFiles(relative, under: root) {
+                    target = .fileVsFile(first: relative[0], second: relative[1])
+                }
             default:
                 break
             }
@@ -403,6 +409,17 @@ final class DialogRouter {
     }
 
     /// FNV-1a 64 位；不用 `hashValue`，它每次启动都不一样，frameAutosave 会失效。
+    /// 两个相对路径是否都指向存在的普通文件（目录不参与文件互比）
+    private static func areRegularFiles(_ relative: [String], under root: URL) -> Bool {
+        relative.allSatisfy { path in
+            var isDirectory: ObjCBool = false
+            let exists = FileManager.default.fileExists(
+                atPath: root.appendingPathComponent(path).path,
+                isDirectory: &isDirectory)
+            return exists && !isDirectory.boolValue
+        }
+    }
+
     static func stableHash(_ text: String) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         for byte in text.utf8 {

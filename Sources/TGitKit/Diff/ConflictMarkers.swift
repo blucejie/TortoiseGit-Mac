@@ -145,6 +145,30 @@ public enum ConflictMarkers {
         let joined = pieces.joined(separator: "\n")
         return trailingNewline && !joined.hasSuffix("\n") ? joined + "\n" : joined
     }
+
+    /// 重新解析同一份文件后，把上一次的选择搬过来。
+    ///
+    /// 合并面板会在窗口重新加载时重新解析（保存后、切换比较模式后），
+    /// 但 `Block.id` 是每次新建的 UUID，直接重解析会把用户已经点过的块全部清零。
+    /// 这里按「我方 + 对方原文」配对：内容一模一样的块视为同一块，
+    /// 内容变了就退回到未决定——宁可让用户再点一次，也不能把选择套到别的块上。
+    public static func carryChoices(from old: Parsed, into new: inout Parsed) {
+        guard !old.blocks.isEmpty, !new.blocks.isEmpty else { return }
+        var decided: [String: Choice] = [:]
+        for block in old.blocks where block.choice != .unresolved {
+            decided[choiceKey(block)] = block.choice
+        }
+        guard !decided.isEmpty else { return }
+        for index in new.blocks.indices {
+            if let choice = decided[choiceKey(new.blocks[index])] {
+                new.blocks[index].choice = choice
+            }
+        }
+    }
+
+    private static func choiceKey(_ block: Block) -> String {
+        block.ours + "\u{0}" + block.theirs
+    }
 }
 
 /// 判断一组行里哪些相对基线是新增的。

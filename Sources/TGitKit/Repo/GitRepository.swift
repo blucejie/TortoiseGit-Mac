@@ -255,6 +255,55 @@ public actor GitRepository {
         return UnifiedDiffParser.parse(result.stdoutText, duration: result.duration)
     }
 
+    /// 原始补丁文本（GNU patch 格式），用于「导出补丁」。
+    ///
+    /// 复用 `diffArguments` 保证导出的内容和界面上看到的一致（同样的忽略选项、上下文行数）。
+    public func rawPatch(mode: DiffMode,
+                         path: String? = nil,
+                         options: DiffOptions = .default,
+                         contextLines: Int = GitRepository.standardContextLines) async throws -> String {
+        let args = Self.diffArguments(mode: mode, path: path,
+                                      options: options, contextLines: contextLines)
+        let result = try await executor.run(args, in: root, timeout: 120)
+        // --no-index 有差异时返回 1，不算错误
+        guard result.exitCode == 0 || result.exitCode == 1 else {
+            throw GitError.nonZeroExit(result.exitCode, result.stderr)
+        }
+        return result.stdoutText
+    }
+
+    /// 两个文件互相比较（对齐资源管理器里选中两个文件按 Diff）。
+    /// 走 `git diff --no-index`，不要求两个文件都在仓库里。
+    /// 两个文件互相比（对齐 TortoiseGit 里选中两个文件按 Diff 的行为）。
+    ///
+    /// 命令仍然在仓库根跑，路径也尽量转成相对路径：`--no-index` 会把参数原样写进
+    /// 补丁头（`a//Users/...`），转成相对路径后界面上看到的才是 `a.txt ↔ b.txt`。
+    /// 两个文件不在同一个仓库里时退回绝对路径——内容照样对，只是标题难看一点。
+    public func diffBetweenFiles(_ first: URL, _ second: URL,
+                                 options: DiffOptions = .default,
+                                 contextLines: Int = GitRepository.standardContextLines) async throws -> UnifiedDiff {
+        let result = try await executor.run(
+            ["--no-optional-locks", "-c", "core.quotepath=false", "diff",
+             "--no-color", "--no-ext-diff", "--no-index", "-U\(contextLines)"]
+            + options.gitArguments
+            + ["--", relativePathForDiff(first), relativePathForDiff(second)],
+            in: root, timeout: 60)
+        guard result.exitCode == 0 || result.exitCode == 1 else {
+            throw GitError.nonZeroExit(result.exitCode, result.stderr)
+        }
+        return UnifiedDiffParser.parse(result.stdoutText, duration: result.duration)
+    }
+
+    /// 尽量把绝对路径折成相对仓库根的路径；不在仓库里就原样返回。
+    private func relativePathForDiff(_ url: URL) -> String {
+        let target = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let base = root.standardizedFileURL.resolvingSymlinksInPath().path
+        guard base != "/" else { return target }
+        guard target == base || target.hasPrefix(base + "/") else { return target }
+        let suffix = String(target.dropFirst(base.count))
+        return suffix.hasPrefix("/") ? String(suffix.dropFirst()) : suffix
+    }
+
     /// 拼出 diff 命令参数。
     ///
     /// 抽成纯函数是为了能在单测里核对参数顺序（`-U<n>` 的位置、路径是否重复追加），

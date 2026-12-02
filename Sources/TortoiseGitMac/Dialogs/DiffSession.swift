@@ -22,6 +22,8 @@ final class DiffSession: ObservableObject {
         case worktreeVsHead
         case worktreeVsPrevious(path: String)
         case commitVsWorktree(commit: String)
+        /// 两个文件互相比（对齐 TortoiseGit 里选中两个文件按 Diff 的行为）
+        case fileVsFile(first: String, second: String)
     }
 
     enum Mode: String, CaseIterable, Identifiable {
@@ -44,6 +46,8 @@ final class DiffSession: ObservableObject {
     @Published private(set) var revisionLabel: String?
     @Published var mode: Mode = .worktree
     let mergeState = DiffMergeState()
+    /// 冲突文件的三栏合并（下半部分），只在当前文件带冲突标记时有内容
+    let mergePane = DiffMergePane()
 
     // MARK: 编辑状态
 
@@ -53,6 +57,13 @@ final class DiffSession: ObservableObject {
     /// 已改但未保存的行：路径 → 行号(1-based) → 新文本。只影响渲染，不触发 git 重跑。
     @Published private(set) var lineOverrides: [String: [Int: String]] = [:]
     @Published private(set) var isEditingEnabled = false
+    /// 当前文件最近一次比较用的 git 参数，导出补丁时复用它，
+    /// 保证导出内容与界面上看到的完全一致（含忽略选项和上下文行数）
+    private var lastDiffMode: GitRepository.DiffMode?
+    private var lastDiffPath: String?
+    private var lastContextLines = GitRepository.standardContextLines
+    /// 已标记的变更块（块号）。用于批量采用（对应 TortoiseGitMerge 的 Ctrl+M）
+    @Published private(set) var markedGroups: Set<Int> = []
     /// 正在编辑的行（1-based 工作树行号）
     @Published private(set) var editingLine: Int?
     /// 不能编辑的原因（二进制、编码、读取失败……）
@@ -106,6 +117,8 @@ final class DiffSession: ObservableObject {
             }
         } else if relativePaths.count == 1 {
             base = relativePaths[0]
+        } else if case .fileVsFile(let first, let second) = target {
+            base = "\(first) ↔ \(second)"
         } else {
             base = "\(root.lastPathComponent)（\(relativePaths.count) 个文件）"
         }
@@ -116,6 +129,8 @@ final class DiffSession: ObservableObject {
             return "\(base)（工作区 ↔ 上一版本\(revisionLabel.map { " " + $0 } ?? "")）"
         case .commitVsWorktree(let commit):
             return "\(base)（\(String(commit.prefix(7))) ↔ 工作区）"
+        case .fileVsFile:
+            return "\(base)（两个文件互相比）"
         }
     }
 
@@ -141,6 +156,7 @@ final class DiffSession: ObservableObject {
         let contextLines = style == .merge
             ? GitRepository.fullContextLines
             : GitRepository.standardContextLines
+        lastContextLines = contextLines
         let previousSelection = mergeState.selectedFileID
         do {
             var merged: [FileDiff] = []
@@ -169,6 +185,17 @@ final class DiffSession: ObservableObject {
             errorText = String(describing: error)
         }
         isLoading = false
+        await loadMergePane()
+    }
+
+    /// 冲突文件才有内容：读 :1:/:2:/:3: 三份，解析冲突块。
+    /// 不是冲突文件时把面板清掉，避免上一个文件的块残留在窗口里。
+    private func loadMergePane(force: Bool = false) async {
+        guard style == .merge, allowsWorktreeEditing, let path = currentPath else {
+            mergePane.reset()
+            return
+        }
+        await mergePane.load(path: path, repository: repository, force: force)
     }
 
     /// `path` 为 nil 表示整个仓库。
@@ -197,6 +224,7 @@ final class DiffSession: ObservableObject {
                 }
             }
             let gitMode: GitRepository.DiffMode = mode == .worktree ? .worktreeVsHead : .indexVsHead
+            remember(mode: gitMode, path: path)
             let diff = try await repository.diff(mode: gitMode, path: path,
                                                  options: mergeState.options,
                                                  contextLines: contextLines)
@@ -206,6 +234,7 @@ final class DiffSession: ObservableObject {
             let revision = try await repository.previousVersion(of: targetPath)
             revisionLabel = String(revision.commit.prefix(7))
             baseTreeishForFile = revision.baseTreeish
+            remember(mode: .commitVsWorktree(revision.baseTreeish), path: targetPath)
             let diff = try await repository.diff(mode: .commitVsWorktree(revision.baseTreeish),
                                                  path: targetPath,
                                                  options: mergeState.options,
@@ -213,15 +242,25 @@ final class DiffSession: ObservableObject {
             let note = revision.existsInBase ? nil : "该文件在上一版本中不存在（新增文件）。"
             return (diff, note)
 
+        case .fileVsFile(let first, let second):
+            let a = root.appendingPathComponent(first)
+            let b = root.appendingPathComponent(second)
+            let diff = try await repository.diffBetweenFiles(a, b,
+                                                             options: mergeState.options,
+                                                             contextLines: contextLines)
+            return (diff, diff.files.isEmpty ? "两个文件内容完全相同。" : nil)
+
         case .commitVsWorktree(let commit):
             guard let path else {
                 // 整个提交 ↔ 工作区（日志窗口在提交行上右键）
+                remember(mode: .commitVsWorktree(commit), path: nil)
                 let diff = try await repository.diff(mode: .commitVsWorktree(commit),
                                                      path: nil,
                                                      options: mergeState.options,
                                                      contextLines: contextLines)
                 return (diff, diff.files.isEmpty ? "该提交与工作区没有差异。" : nil)
             }
+            remember(mode: .commitVsWorktree(commit), path: path)
             let comparison = try await repository.compareCommitVsWorktree(
                 commit: commit, path: path,
                 options: mergeState.options, contextLines: contextLines)
@@ -262,6 +301,9 @@ final class DiffSession: ObservableObject {
             return mode == .worktree
         case .worktreeVsPrevious, .commitVsWorktree:
             return true
+        case .fileVsFile:
+            // 右侧是另一个文件，写回去语义不清，保持只读
+            return false
         }
     }
 
@@ -291,13 +333,23 @@ final class DiffSession: ObservableObject {
         return InlineEditContext(isEnabled: true,
                                  editingLine: editingLine,
                                  overrides: currentOverrides,
+                                 markedGroups: markedGroups,
                                  onBegin: { [weak self] line, _ in
                                      self?.beginInlineEdit(line: line)
                                  },
                                  onCommit: { [weak self] line, text, move in
                                      self?.commitInlineEdit(line: line, text: text, move: move)
                                  },
-                                 onCancel: { [weak self] in self?.editingLine = nil })
+                                 onCancel: { [weak self] in self?.editingLine = nil },
+                                 onTakeBlock: { [weak self] group, take in
+                                     self?.takeBlock(group: group, mode: take)
+                                 },
+                                 onToggleMark: { [weak self] group in
+                                     self?.toggleMark(group: group)
+                                 },
+                                 onApplyMarked: { [weak self] in
+                                     self?.applyMarkedBlocks()
+                                 })
     }
 
     func toggleEditing() {
@@ -350,6 +402,9 @@ final class DiffSession: ObservableObject {
         case .commitVsWorktree(let commit):
             revision = commit
             title = "\(String(commit.prefix(7)))（基线，只读）"
+        case .fileVsFile:
+            // 两文件互比没有「基线 blob」概念，整文件编辑也一并禁用
+            return ("", "两文件互比不支持整文件编辑")
         }
         guard let revision,
               let data = try? await repository.file(at: revision, path: path) else {
@@ -494,6 +549,75 @@ final class DiffSession: ObservableObject {
         lineOverrides[path] = overrides.isEmpty ? nil : overrides
     }
 
+    // MARK: - 逐块采用 / 标记
+
+    /// 标记/取消标记一个变更块（对应 TortoiseGitMerge 的 Ctrl+M）
+    func toggleMark(group: Int) {
+        if markedGroups.contains(group) {
+            markedGroups.remove(group)
+        } else {
+            markedGroups.insert(group)
+        }
+    }
+
+    /// 把某一块按 `mode` 写进工作树文档
+    func takeBlock(group: Int, mode: BlockTake) {
+        guard allowsWorktreeEditing, let path = currentPath,
+              var doc = documents[path], let file = mergeState.currentFile else {
+            editingNotice = "先开启编辑，再采用文本块。"
+            return
+        }
+        let snapshot = doc.snapshot()
+        guard DiffBlockApplier.apply(group: group, mode: mode, file: file, to: &doc) else {
+            editingNotice = "这一块已经和目标内容一致，没有可改的地方。"
+            return
+        }
+        documents[path] = doc
+        rebuildOverrides(for: path)
+        registerSnapshotUndo(snapshot, path: path)
+        markedGroups.remove(group)
+        editingNotice = "已\(mode.label)"
+    }
+
+    /// 把所有标记块一次性改用旧版本内容（批量「采用左栏」）
+    func applyMarkedBlocks() {
+        guard allowsWorktreeEditing, let path = currentPath,
+              var doc = documents[path], let file = mergeState.currentFile,
+              !markedGroups.isEmpty else { return }
+        let count = markedGroups.count
+        let snapshot = doc.snapshot()
+        var changed = false
+        // 从下往上应用：上面块的改动不会让下面块的行号失效
+        for group in markedGroups.sorted(by: >) {
+            changed = DiffBlockApplier.apply(group: group, mode: .left, file: file, to: &doc) || changed
+        }
+        guard changed else { return }
+        documents[path] = doc
+        rebuildOverrides(for: path)
+        registerSnapshotUndo(snapshot, path: path)
+        editingNotice = "已把 \(count) 个标记块改用旧版本内容"
+        markedGroups = []
+    }
+
+    private func registerSnapshotUndo(_ snapshot: EditableDocument.Snapshot, path: String) {
+        undoManager?.registerUndo(withTarget: self) { session in
+            Task { @MainActor in
+                session.restoreSnapshot(snapshot, path: path)
+            }
+        }
+        undoManager?.setActionName("采用文本块")
+    }
+
+    private func restoreSnapshot(_ snapshot: EditableDocument.Snapshot, path: String) {
+        guard var doc = documents[path] else { return }
+        let current = doc.snapshot()
+        doc.restore(snapshot)
+        documents[path] = doc
+        rebuildOverrides(for: path)
+        // 撤销时再注册一次反向动作，UndoManager 会把它当作重做
+        registerSnapshotUndo(current, path: path)
+    }
+
     private func registerUndo(_ edit: LineEdit, path: String) {
         undoManager?.registerUndo(withTarget: self) { session in
             Task { @MainActor in
@@ -525,7 +649,8 @@ final class DiffSession: ObservableObject {
             let saved = try await repository.writeWorktreeFile(doc.file,
                                                                lines: doc.lines,
                                                                hasTrailingNewline: doc.hasTrailingNewline,
-                                                               force: force)
+                                                               force: force,
+                                                               backup: DiffPreferences.loadBackupOriginal())
             doc.markSaved(saved)
             documents[path] = doc
             lineOverrides[path] = nil
@@ -541,6 +666,66 @@ final class DiffSession: ObservableObject {
             } else {
                 editingError = error.description
             }
+        } catch {
+            editingError = String(describing: error)
+        }
+    }
+
+    private func remember(mode: GitRepository.DiffMode, path: String?) {
+        lastDiffMode = mode
+        lastDiffPath = path
+    }
+
+    /// 把当前文件（或整个提交）的改动导出成 .patch，不用再走「创建补丁」窗口
+    func exportPatch() {
+        guard let mode = lastDiffMode, let path = currentPath ?? lastDiffPath else {
+            editingNotice = "没有可导出的补丁。"
+            return
+        }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (path as NSString).lastPathComponent + ".patch"
+        panel.canCreateDirectories = true
+        panel.title = "导出补丁"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let options = mergeState.options
+        Task {
+            do {
+                let text = try await repository.rawPatch(mode: mode, path: lastDiffPath,
+                                                         options: options,
+                                                         contextLines: lastContextLines)
+                try text.write(to: url, atomically: true, encoding: .utf8)
+                editingNotice = "已导出补丁 \(url.lastPathComponent)"
+            } catch let error as GitError {
+                editingError = error.description
+            } catch {
+                editingError = String(describing: error)
+            }
+        }
+    }
+
+    /// 另存为：把当前缓冲区写到别处，不动工作树文件。
+    /// 编码、行尾、末尾换行都沿用原文件，避免另存出去的文件和仓库里的格式不一致。
+    func saveAs() {
+        guard let path = currentPath, let doc = documents[path] else {
+            editingNotice = "先开启编辑并选中文件，再另存为。"
+            return
+        }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (path as NSString).lastPathComponent
+        panel.canCreateDirectories = true
+        panel.title = "另存为"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try WorktreeFileCodec.encode(lines: doc.lines,
+                                                    lineEnding: doc.file.lineEnding,
+                                                    hasTrailingNewline: doc.hasTrailingNewline,
+                                                    encoding: doc.file.encoding,
+                                                    url: url)
+            try data.write(to: url, options: .atomic)
+            editingNotice = "已另存为 \(url.lastPathComponent)（编码与行尾沿用原文件）"
+        } catch let error as WorktreeFileError {
+            editingError = error.description
         } catch {
             editingError = String(describing: error)
         }
@@ -563,8 +748,38 @@ final class DiffSession: ObservableObject {
     /// 多文件窗口切换文件后，为新文件准备缓冲区。
     func fileSelectionChanged() {
         editingLine = nil
+        markedGroups = []
+        Task { await loadMergePane() }
         guard isEditingEnabled, let path = currentPath else { return }
         Task { await prepareDocument(for: path) }
+    }
+
+    // MARK: - 三方合并（并入窗口下半部分）
+
+    /// 把合并结果写回文件并加入索引——一次完成「解决冲突」，不用再去解决冲突窗口。
+    func saveMergedFile() async {
+        guard let path = mergePane.path else { return }
+        guard mergePane.unresolvedBlocks == 0 else {
+            editingError = "还有 \(mergePane.unresolvedBlocks) 个冲突块没决定。留着冲突标记提交会被 git 拒绝。"
+            return
+        }
+        savingPath = path
+        defer { savingPath = nil }
+        do {
+            let result = try await repository.resolveConflict(path: path, contents: mergePane.resultText)
+            guard result.exitCode == 0 else {
+                throw GitError.nonZeroExit(result.exitCode, result.stdoutText + result.stderr)
+            }
+            mergePane.setVisible(false)
+            editingNotice = "已写入 \(path) 并加入索引，冲突已解决"
+            // 解决后这个文件就不再是冲突文件了：先刷新差异，再把面板收掉
+            await load()
+            await loadMergePane(force: true)
+        } catch let error as GitError {
+            editingError = error.description
+        } catch {
+            editingError = String(describing: error)
+        }
     }
 
     // MARK: - 关闭保护

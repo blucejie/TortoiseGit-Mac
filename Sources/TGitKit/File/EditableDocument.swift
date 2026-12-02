@@ -106,6 +106,49 @@ public struct EditableDocument: Sendable {
         hasTrailingNewline = trailingNewline ?? detectedTrailing
     }
 
+    // MARK: - 整块操作（逐块采用）
+
+    /// 一次块级编辑前的快照。块级操作会同时增删多行，
+    /// 用「替换整段 + 快照回滚」比一串单行 LineEdit 更容易保证撤销正确。
+    public struct Snapshot: Sendable {
+        let lines: [String]
+        let hasTrailingNewline: Bool
+    }
+
+    public func snapshot() -> Snapshot {
+        Snapshot(lines: lines, hasTrailingNewline: hasTrailingNewline)
+    }
+
+    public mutating func restore(_ snapshot: Snapshot) {
+        lines = snapshot.lines
+        hasTrailingNewline = snapshot.hasTrailingNewline
+    }
+
+    /// 把 `range` 这一段行替换成 `newLines`（行索引 0 起）。
+    ///
+    /// 超出范围时自动钳制，越界不会崩：差异视图里的行号经过配对，
+    /// 遇到 `\ No newline` 之类的边界情况时偶尔会比实际行数多一行。
+    @discardableResult
+    public mutating func replace(lines range: Range<Int>, with newLines: [String]) -> Bool {
+        // 起点越界说明差异行号和缓冲区对不上（例如 `\ No newline` 造成的多一行），
+        // 这时宁可不改，也不要悄悄往末尾追加
+        guard range.lowerBound <= lines.count else { return false }
+        let lower = max(range.lowerBound, 0)
+        let upper = min(max(range.upperBound, lower), lines.count)
+        guard lines[lower..<upper] != newLines[...] else { return false }
+        lines.replaceSubrange(lower..<upper, with: newLines)
+        return true
+    }
+
+    /// 在 `index` 之前插入若干行
+    @discardableResult
+    public mutating func insert(lines newLines: [String], at index: Int) -> Bool {
+        guard !newLines.isEmpty else { return false }
+        let position = min(max(index, 0), lines.count)
+        lines.insert(contentsOf: newLines, at: position)
+        return true
+    }
+
     // MARK: - 撤销 / 还原
 
     public mutating func apply(_ edit: LineEdit) {

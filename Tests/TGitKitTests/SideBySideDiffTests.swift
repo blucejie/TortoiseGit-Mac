@@ -207,4 +207,52 @@ final class SideBySideDiffTests: XCTestCase {
         XCTAssertEqual(file.rows.last?.kind, .marker)
         XCTAssertEqual(file.rows.last?.header, "内容过长，仅显示前 \(SideBySideDiff.maxRows) 行")
     }
+
+    // MARK: - 仅空白变化
+
+    /// 缩进从 Tab 换成空格：内容去掉空白后相同 → 标为 whitespaceOnly
+    func testTabToSpacesIsWhitespaceOnly() {
+        let diff = makeDiff("""
+        -\tif x {
+        +    if x {
+        """)
+        let rows = SideBySideDiff.build(from: diff).files[0].rows
+        XCTAssertTrue(rows[1].whitespaceOnly)
+    }
+
+    /// 行尾多加空格：同样只有空白差异
+    func testTrailingSpacesAreWhitespaceOnly() {
+        let diff = makeDiff("""
+        -plain
+        +plain   
+        """)
+        let rows = SideBySideDiff.build(from: diff).files[0].rows
+        XCTAssertTrue(rows[1].whitespaceOnly)
+    }
+
+    /// 真的改了字：不能标成空白变化
+    func testRealChangeIsNotWhitespaceOnly() {
+        let diff = makeDiff("""
+        -    if x {
+        +    if y {
+        """)
+        let rows = SideBySideDiff.build(from: diff).files[0].rows
+        XCTAssertFalse(rows[1].whitespaceOnly)
+    }
+
+    /// 纯增/纯删行（另一侧为空）不算空白变化，否则每个新增行都会挂个白圈
+    func testSingleSidedRowIsNotWhitespaceOnly() {
+        let diff = makeDiff("""
+        +brand new
+        """)
+        let rows = SideBySideDiff.build(from: diff).files[0].rows
+        XCTAssertFalse(rows[1].whitespaceOnly)
+    }
+
+    /// 完全相同的两行（理论上不会出现在变更块里）也不算
+    func testIdenticalLinesAreNotWhitespaceOnly() {
+        XCTAssertFalse(FileSideBySide.isWhitespaceOnlyChange(
+            DiffLine(kind: .deletion, text: "same", oldLine: 1, newLine: nil),
+            DiffLine(kind: .addition, text: "same", oldLine: nil, newLine: 1)))
+    }
 }

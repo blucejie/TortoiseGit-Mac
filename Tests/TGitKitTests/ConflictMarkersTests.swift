@@ -102,6 +102,60 @@ final class ConflictMarkersTests: XCTestCase {
         let parsed = ConflictMarkers.parse(text)
         XCTAssertEqual(parsed.blocks.count, 2)
     }
+
+    // MARK: - 选择搬运
+
+    private func conflictedText(ours: String, theirs: String) -> String {
+        """
+        head
+        <<<<<<< a
+        \(ours)
+        =======
+        \(theirs)
+        >>>>>>> b
+        tail
+        """
+    }
+
+    func testCarryChoicesKeepsSelectionForSameContent() {
+        var first = ConflictMarkers.parse(conflictedText(ours: "1", theirs: "2"))
+        first.blocks[0].choice = .theirs
+
+        var second = ConflictMarkers.parse(conflictedText(ours: "1", theirs: "2"))
+        ConflictMarkers.carryChoices(from: first, into: &second)
+        XCTAssertEqual(second.blocks[0].choice, .theirs, "内容没变，选择要保留")
+    }
+
+    func testCarryChoicesDropsSelectionWhenContentChanged() {
+        var first = ConflictMarkers.parse(conflictedText(ours: "1", theirs: "2"))
+        first.blocks[0].choice = .ours
+
+        var second = ConflictMarkers.parse(conflictedText(ours: "1 改了", theirs: "2"))
+        ConflictMarkers.carryChoices(from: first, into: &second)
+        XCTAssertEqual(second.blocks[0].choice, .unresolved, "内容变了就不能沿用旧选择")
+    }
+
+    func testCarryChoicesMatchesSecondBlockByContent() {
+        let text = """
+        <<<<<<< a
+        1
+        =======
+        2
+        >>>>>>> b
+        <<<<<<< a
+        3
+        =======
+        4
+        >>>>>>> b
+        """
+        var first = ConflictMarkers.parse(text)
+        first.blocks[1].choice = .both
+
+        var second = ConflictMarkers.parse(text)
+        ConflictMarkers.carryChoices(from: first, into: &second)
+        XCTAssertEqual(second.blocks[0].choice, .unresolved)
+        XCTAssertEqual(second.blocks[1].choice, .both)
+    }
 }
 
 final class LineHighlighterTests: XCTestCase {

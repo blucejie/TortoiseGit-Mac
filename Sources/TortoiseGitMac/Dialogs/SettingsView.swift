@@ -247,6 +247,10 @@ struct SettingsView: View {
     // MARK: - 差异
 
     @State private var diffOptions = DiffPreferences.load()
+    @State private var diffFontSize = DiffPreferences.loadFontSize()
+    @State private var diffTabWidth = DiffPreferences.loadTabWidth()
+    @State private var diffShowsWhitespace = DiffPreferences.loadShowWhitespace()
+    @State private var diffBackupOriginal = DiffPreferences.loadBackupOriginal()
 
     private func diffOption(_ keyPath: WritableKeyPath<DiffOptions, Bool>) -> Binding<Bool> {
         Binding(
@@ -276,10 +280,36 @@ struct SettingsView: View {
 
                 Divider()
 
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("显示")
+                        .font(.system(size: 12, weight: .medium))
+                    HStack(spacing: 18) {
+                        Picker("字号", selection: $diffFontSize) {
+                            ForEach(DiffTextMetrics.availableFontSizes, id: \.self) { size in
+                                Text(String(format: "%.1f pt", size)).tag(size)
+                            }
+                        }
+                        .frame(width: 150)
+
+                        Picker("Tab 宽度", selection: $diffTabWidth) {
+                            ForEach(DiffTextMetrics.availableTabWidths, id: \.self) { width in
+                                Text("\(width) 个空格").tag(width)
+                            }
+                        }
+                        .frame(width: 170)
+                    }
+                    .pickerStyle(.menu)
+
+                    Toggle("显示空白字符（空格画成 · 、制表符画成 →）", isOn: $diffShowsWhitespace)
+                    Toggle("保存前把原文件备份为 .bak", isOn: $diffBackupOriginal)
+                }
+
+                Divider()
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text("说明")
                         .font(.system(size: 12, weight: .medium))
-                    Text("「忽略空白」与「忽略行尾」交给 git 处理，影响变更行的判定；「忽略大小写」只影响行内高亮的对比，不改变变更行。右键菜单「显示原始补丁（统一格式）」始终用单列统一格式渲染。")
+                    Text("「忽略空白」与「忽略行尾」交给 git 处理，影响变更行的判定；「忽略大小写」只影响行内高亮的对比，不改变变更行。只有空白差异的行会在行号槽里标一个白色空心圆。开启「显示空白字符」期间，从差异视图复制的文本会带上 · 与 → 标记。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -288,6 +318,18 @@ struct SettingsView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onChange(of: diffFontSize) { _, _ in applyTypography() }
+        .onChange(of: diffTabWidth) { _, _ in applyTypography() }
+        .onChange(of: diffShowsWhitespace) { _, value in
+            DiffPreferences.saveShowWhitespace(value)
+        }
+        .onChange(of: diffBackupOriginal) { _, value in
+            DiffPreferences.saveBackupOriginal(value)
+        }
+    }
+
+    private func applyTypography() {
+        DiffPreferences.saveTypography(fontSize: diffFontSize, tabWidth: diffTabWidth)
     }
 
     private var identityPane: some View {

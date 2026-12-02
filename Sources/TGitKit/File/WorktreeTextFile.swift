@@ -355,10 +355,14 @@ public enum WorktreeFileCodec {
     ///
     /// - Parameter force: 跳过"被外部修改"检查（用户在冲突提示里选了覆盖）。
     @discardableResult
+    /// 写回工作树文件。
+    /// - Parameter backup: 覆盖前把原文件复制成 `xxx.bak`（对应 TortoiseGitMerge 的
+    ///   “Backup original file”）。只在文件确实存在且内容会变时才备份。
     public static func write(_ file: WorktreeTextFile,
                              lines: [String],
                              hasTrailingNewline: Bool? = nil,
-                             force: Bool = false) throws -> WorktreeTextFile {
+                             force: Bool = false,
+                             backup: Bool = false) throws -> WorktreeTextFile {
         guard !file.encoding.isLossy else {
             throw WorktreeFileError.encodingUnsupported(file.url)
         }
@@ -383,6 +387,14 @@ public enum WorktreeFileCodec {
         }
 
         do {
+            // 备份必须在覆盖前做：`.atomic` 写入会直接换掉 inode
+            if backup {
+                let backupURL = file.url.appendingPathExtension("bak")
+                try? FileManager.default.removeItem(at: backupURL)
+                if FileManager.default.fileExists(atPath: file.url.path) {
+                    try FileManager.default.copyItem(at: file.url, to: backupURL)
+                }
+            }
             try data.write(to: file.url, options: [.atomic])
             // `.atomic` 走"临时文件 + rename"，会换掉 inode，权限位会退回默认值
             if file.permissions != 0 {

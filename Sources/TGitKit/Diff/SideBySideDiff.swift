@@ -82,7 +82,8 @@ public struct FileSideBySide: Sendable, Identifiable {
                     }
                     append(DiffRow(kind: .changed, left: left, right: right, header: nil,
                                    hunkID: hunkID, changeGroup: group,
-                                   rowID: "\(file.id)-h\(hunkIndex)-g\(group)-i\(i)"))
+                                   rowID: "\(file.id)-h\(hunkIndex)-g\(group)-i\(i)",
+                                   whitespaceOnly: Self.isWhitespaceOnlyChange(leftLine, rightLine)))
                 }
                 pendingDeletions.removeAll(keepingCapacity: true)
                 pendingAdditions.removeAll(keepingCapacity: true)
@@ -136,6 +137,16 @@ public struct FileSideBySide: Sendable, Identifiable {
         self.hunkRanges = hunkRanges
     }
 
+    /// 这一对行是否只有空白差异（缩进、Tab/空格、行尾空格）。
+    ///
+    /// 对应 TortoiseGitMerge 行号槽里的白色空心圆：代码被重排（比如长行拆成多行、
+    /// 或制表符换成空格）时会出现大量这种行，标出来就不用逐行核对。
+    /// 判定方法：去掉两行里所有空白字符后仍然完全相同。
+    static func isWhitespaceOnlyChange(_ left: DiffLine?, _ right: DiffLine?) -> Bool {
+        guard let left, let right, left.text != right.text else { return false }
+        return left.text.filter { !$0.isWhitespace } == right.text.filter { !$0.isWhitespace }
+    }
+
     /// 第一个差异块的编号（导航默认落点）。
     public var firstChangeGroup: Int? {
         rows.first(where: { $0.changeGroup != nil })?.changeGroup
@@ -163,6 +174,8 @@ public struct DiffRow: Sendable, Identifiable {
     public let changeGroup: Int?
     /// 稳定 ID：options 切换重建后 ScrollViewReader 仍能定位
     public let rowID: String
+    /// 这一行只有空白变化（渲染为行号槽里的白色空心圆）
+    public var whitespaceOnly: Bool = false
 
     public var id: String { rowID }
 }

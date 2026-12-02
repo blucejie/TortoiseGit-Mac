@@ -241,4 +241,18 @@ final class WorkingTreeDiffIntegrationTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - 两个文件互相比
+
+    func testDiffBetweenFilesYieldsOneFileEntry() async throws {
+        let first = try write("line1\nline2\nline3\n", to: "a.txt")
+        let second = try write("line1\nline2 改了\nline3\nline4\n", to: "b.txt")
+
+        let diff = try await repository.diffBetweenFiles(first, second)
+        XCTAssertEqual(diff.files.count, 1, "两个文件互比只能产生一个文件差异，多出来的是解析问题")
+        let file = try XCTUnwrap(diff.files.first)
+        XCTAssertEqual(file.addedCount, 2)
+        XCTAssertEqual(file.deletedCount, 1)
+        XCTAssertEqual(file.newPath, "b.txt", "路径应该相对仓库，而不是带 a// 前缀的绝对路径")
+    }
 }

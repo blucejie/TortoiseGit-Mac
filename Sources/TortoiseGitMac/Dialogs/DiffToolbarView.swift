@@ -61,12 +61,16 @@ struct DiffToolbarView: View {
                     Toggle("忽略大小写更改", isOn: option(\.ignoreCase))
                     Divider()
                     Toggle("长行在栏内换行", isOn: wrapBinding)
+                    Toggle("显示空白字符", isOn: whitespaceBinding)
+                    Toggle("折叠未改动段", isOn: collapseBinding)
+                    Divider()
+                    Button("查找…") { state.isFindVisible = true }
                 } label: {
                     Label("选项", systemImage: "slider.horizontal.3")
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .help("差异选项：忽略空白 / 行尾 / 大小写，以及长行是否换行")
+                .help("差异选项：忽略空白 / 行尾 / 大小写，长行换行，显示空白字符")
             } else {
                 Toggle("空白", isOn: option(\.ignoreWhitespace))
                     .help("忽略空白更改（git -w）")
@@ -80,6 +84,30 @@ struct DiffToolbarView: View {
 
                 Toggle("换行", isOn: wrapBinding)
                     .help("长行在栏内换行（开启）／不折断、用每栏底部横向滚动条查看（关闭）")
+
+                // 图标按钮而不是又一个复选框：一行已经五个复选框，再加文字标签会被挤没
+                Button {
+                    state.toggleWhitespace()
+                } label: {
+                    Image(systemName: "paragraph")
+                        .foregroundStyle(state.showsWhitespace ? Color.accentColor : Color.secondary)
+                }
+                .help("显示空白字符（⌘T）：空格画成 · 、制表符画成 →")
+
+                Button {
+                    state.toggleCollapse()
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .foregroundStyle(state.collapseUnchanged ? Color.accentColor : Color.secondary)
+                }
+                .help("折叠未改动段（⌘L）：长段未改动内容折成一行，点一下展开")
+
+                Button {
+                    state.isFindVisible = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .help("查找（⌘F）：输入即搜，↩ 下一个；双击某行文字也可直接高亮全文该词")
             }
 
             if let editing {
@@ -121,6 +149,14 @@ struct DiffToolbarView: View {
 
     private var wrapBinding: Binding<Bool> {
         Binding(get: { state.wrapLines }, set: { state.setWrap($0) })
+    }
+
+    private var whitespaceBinding: Binding<Bool> {
+        Binding(get: { state.showsWhitespace }, set: { state.setShowWhitespace($0) })
+    }
+
+    private var collapseBinding: Binding<Bool> {
+        Binding(get: { state.collapseUnchanged }, set: { state.setCollapse($0) })
     }
 
     private func option(_ keyPath: WritableKeyPath<DiffOptions, Bool>) -> Binding<Bool> {

@@ -25,6 +25,15 @@ enum DiffTheme {
     static let renameText = Color(red: 0.16, green: 0.40, blue: 0.68)
     static let modifiedText = Color(red: 0.80, green: 0.48, blue: 0.10)
 
+    /// 空白字符标记（`·` 与 `→`）。用中性灰，既能看见又不至于把代码本身淹没。
+    static let whitespaceMarker = Color(nsColor: .tertiaryLabelColor)
+
+    // MARK: - 查找高亮
+
+    static let findHighlight = Color.yellow.opacity(0.45)
+    /// 当前命中的那一个，加深以便区分
+    static let findHighlightCurrent = Color.orange.opacity(0.55)
+
     // MARK: - hunk 头
 
     static let hunkHeaderText = Color(red: 0.29, green: 0.36, blue: 0.52)

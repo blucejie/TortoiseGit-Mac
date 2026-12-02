@@ -144,11 +144,13 @@ extension GitRepository {
     public func writeWorktreeFile(_ file: WorktreeTextFile,
                                   lines: [String],
                                   hasTrailingNewline: Bool? = nil,
-                                  force: Bool = false) async throws -> WorktreeTextFile {
+                                  force: Bool = false,
+                                  backup: Bool = false) async throws -> WorktreeTextFile {
         try ensureInsideRoot(file.url)
         return try await Task.detached(priority: .userInitiated) {
             try WorktreeFileCodec.write(file, lines: lines,
-                                        hasTrailingNewline: hasTrailingNewline, force: force)
+                                        hasTrailingNewline: hasTrailingNewline,
+                                        force: force, backup: backup)
         }.value
     }
 

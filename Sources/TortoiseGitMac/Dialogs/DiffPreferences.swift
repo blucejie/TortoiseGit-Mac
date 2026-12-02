@@ -30,4 +30,67 @@ enum DiffPreferences {
     static func saveWrap(_ value: Bool) {
         UserDefaults.standard.set(value, forKey: wrapStorageKey)
     }
+
+    // MARK: - 字体与空白
+
+    static let fontSizeKey = "diff.fontSize"
+    static let tabWidthKey = "diff.tabWidth"
+    static let showWhitespaceKey = "diff.showWhitespace"
+    static let collapseKey = "diff.collapseUnchanged"
+    static let backupKey = "diff.backupOriginal"
+
+    /// 字体、Tab 宽度或「显示空白」变化时广播。已打开的差异窗口收到后重算行宽并重绘，
+    /// 否则要等下一次交互才会用上新字号（行高已经变了，会短暂显示错位）。
+    static let viewOptionsChanged = Notification.Name("TGitDiffViewOptionsChanged")
+
+    static func loadFontSize() -> CGFloat {
+        CGFloat(UserDefaults.standard.double(forKey: fontSizeKey))
+            .nonZero ?? DiffTextMetrics.defaultFontSize
+    }
+
+    static func loadTabWidth() -> Int {
+        let value = UserDefaults.standard.integer(forKey: tabWidthKey)
+        return value == 0 ? DiffTextMetrics.defaultTabWidth : value
+    }
+
+    static func loadShowWhitespace() -> Bool {
+        UserDefaults.standard.bool(forKey: showWhitespaceKey)
+    }
+
+    static func saveShowWhitespace(_ value: Bool) {
+        UserDefaults.standard.set(value, forKey: showWhitespaceKey)
+        NotificationCenter.default.post(name: viewOptionsChanged, object: nil)
+    }
+
+    /// 折叠未改动段。默认关闭——默认行为是「显示文件全部内容」，
+    /// 折叠是给大文件准备的可选开关（对应 TortoiseGitMerge 的 Ctrl+L）。
+    static func loadCollapse() -> Bool {
+        UserDefaults.standard.bool(forKey: collapseKey)
+    }
+
+    static func saveCollapse(_ value: Bool) {
+        UserDefaults.standard.set(value, forKey: collapseKey)
+    }
+
+    /// 保存前把原文件备份成 `xxx.bak`（对应 TortoiseGitMerge 的 Backup original file）
+    static func loadBackupOriginal() -> Bool {
+        UserDefaults.standard.bool(forKey: backupKey)
+    }
+
+    static func saveBackupOriginal(_ value: Bool) {
+        UserDefaults.standard.set(value, forKey: backupKey)
+    }
+
+    /// 写入字体设置并立刻应用到全局度量，再广播出去。
+    static func saveTypography(fontSize: CGFloat, tabWidth: Int) {
+        UserDefaults.standard.set(Double(fontSize), forKey: fontSizeKey)
+        UserDefaults.standard.set(tabWidth, forKey: tabWidthKey)
+        DiffTextMetrics.apply(fontSize: fontSize, tabWidth: tabWidth)
+        NotificationCenter.default.post(name: viewOptionsChanged, object: nil)
+    }
+}
+
+private extension CGFloat {
+    /// UserDefaults 里没存过时 `double(forKey:)` 返回 0，用它区分「没设置」与「设成 0」
+    var nonZero: CGFloat? { self > 0 ? self : nil }
 }

@@ -132,13 +132,14 @@ struct HelpView: View {
         .init(windows: "提交对话框", mac: "「提交」窗口", note: "分组、勾选与自动暂存的语义一致"),
         .init(windows: "日志消息 / 修订图", mac: "「显示日志」/「版本图」", note: "版本图用泳道算法绘制"),
         .init(windows: "差异 / 与上一版本比较", mac: "「差异」/「与上一版本比较」窗口",
-              note: "「差异」比工作区与上次提交，「与上一版本比较」比该文件上次提交的父版本；都能在右栏直接改工作树文件"),
+              note: "「差异」比工作区与上次提交，「与上一版本比较」比该文件上次提交的父版本；都能在右栏直接改工作树文件，并能逐块采用、折叠未改动段、查找定位、导出补丁"),
         .init(windows: "与工作区比较", mac: "日志 / 版本图 / 仓库浏览器右键文件",
               note: "拿任意提交里的文件与磁盘内容对比，同样支持编辑保存"),
         .init(windows: "TortoiseGitBlame", mac: "「Blame（逐行归属）」", note: "按作者着色，可过滤"),
         .init(windows: "同步对话框（拉取/推送）", mac: "「Git 同步」", note: "支持 --ff-only、rebase、force-with-lease"),
         .init(windows: "设置（全局 / 仓库）", mac: "「设置」", note: "含诊断页，可看扩展心跳"),
-        .init(windows: "冲突编辑（TortoiseMerge）", mac: "「解决冲突」", note: "三方对比 + 逐块采用"),
+        .init(windows: "冲突编辑（TortoiseMerge）", mac: "「解决冲突」窗口 / 差异窗口下半部分",
+              note: "「解决冲突」做整份三方对比与逐块采用；差异窗口里对冲突文件会自动展开「合并结果」，边看逐行差异边产出结果，保存即 git add"),
         .init(windows: "创建/应用补丁", mac: "「补丁」窗口", note: "支持 git apply 与 git am"),
     ]
 

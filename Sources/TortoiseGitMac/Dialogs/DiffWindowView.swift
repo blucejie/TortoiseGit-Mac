@@ -9,12 +9,16 @@ import TGitKit
 struct DiffWindowView: View {
     @ObservedObject var session: DiffSession
     @ObservedObject var mergeState: DiffMergeState
+    /// 单独观察：合并面板的展开/收起只会重画用到它的那几处，
+    /// 不会把整棵差异视图卷进来（否则每点一个冲突块都要重建整个双栏）
+    @ObservedObject var mergePane: DiffMergePane
     @Environment(\.dismiss) private var dismiss
     @Environment(\.undoManager) private var undoManager
 
     init(session: DiffSession) {
         self.session = session
         self.mergeState = session.mergeState
+        self.mergePane = session.mergePane
     }
 
     var body: some View {
@@ -26,36 +30,46 @@ struct DiffWindowView: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(session.title)
 
                 Spacer()
-
-                // 「暂存区 vs HEAD」只对工作区比较有意义，其余目标左侧是固定版本
-                if session.showsModePicker {
-                    Picker("", selection: $session.mode) {
-                        ForEach(DiffSession.Mode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 240)
-                    .onChange(of: session.mode) { _, _ in
-                        Task { await session.load() }
-                    }
-                }
-
-                if session.style == .merge {
-                    DiffToolbarView(state: mergeState,
-                                    onChange: { options in session.optionsChanged(options) },
-                                    editing: editingControls)
-                }
 
                 if session.isLoading {
                     ProgressView().controlSize(.small)
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.top, 7)
+            .padding(.bottom, session.style == .merge ? 3 : 7)
+
+            // 选项单独一行：模式选择器 + 视图开关加起来比窗口还宽，
+            // 挤在一行里文件名会被压成「app.t…EAD)」这种读不出东西的样子。
+            if session.style == .merge {
+                HStack(spacing: 8) {
+                    // 「暂存区 vs HEAD」只对工作区比较有意义，其余目标左侧是固定版本
+                    if session.showsModePicker {
+                        Picker("", selection: $session.mode) {
+                            ForEach(DiffSession.Mode.allCases) { mode in
+                                Text(mode.rawValue).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 236)
+                        .onChange(of: session.mode) { _, _ in
+                            Task { await session.load() }
+                        }
+                    }
+
+                    DiffToolbarView(state: mergeState,
+                                    onChange: { options in session.optionsChanged(options) },
+                                    editing: editingControls)
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+            }
 
             Divider()
 
@@ -115,6 +129,17 @@ struct DiffWindowView: View {
                 }
                 Spacer()
 
+                if mergePane.canShow {
+                    Button {
+                        mergePane.toggleVisibility()
+                    } label: {
+                        Label("合并结果", systemImage: "arrow.triangle.merge")
+                    }
+                    .tint(mergePane.isVisible ? .accentColor : .secondary)
+                    .help("在窗口下半部分按冲突块决定内容，直接产出合并结果（⌥⌘M）")
+                    .keyboardShortcut("m", modifiers: [.command, .option])
+                }
+
                 if session.allowsWorktreeEditing && session.style == .merge {
                     Button("还原") {
                         Task { await session.revertCurrentFileEdits() }
@@ -128,6 +153,13 @@ struct DiffWindowView: View {
                     .keyboardShortcut("s", modifiers: .command)
                     .disabled(!session.hasUnsavedChanges || session.savingPath != nil)
                     .help("保存当前文件（⌘S）")
+
+                    Button("另存为…") { session.saveAs() }
+                        .disabled(session.currentPath == nil)
+                        .help("把当前缓冲另存到别处，不动工作区文件（编码与行尾沿用原文件）")
+
+                    Button("导出补丁") { session.exportPatch() }
+                        .help("把当前文件的改动导出成 .patch（与当前忽略选项、上下文行数一致）")
                 }
 
                 Button("关闭") { dismiss() }
@@ -181,6 +213,22 @@ struct DiffWindowView: View {
 
     @ViewBuilder
     private var mainContent: some View {
+        if mergePane.isVisible, mergePane.canShow {
+            // 三栏合并：上面照旧看逐行差异，下面按冲突块产出结果（分隔条可拖）
+            VSplitView {
+                diffContent.frame(minHeight: 180)
+                DiffMergePaneView(pane: mergePane,
+                                  onSave: { Task { await session.saveMergedFile() } },
+                                  onClose: { mergePane.setVisible(false) })
+                    .frame(minHeight: 120, idealHeight: 200, maxHeight: 420)
+            }
+        } else {
+            diffContent
+        }
+    }
+
+    @ViewBuilder
+    private var diffContent: some View {
         if session.style == .rawPatch {
             // 「显示原始补丁」：保留旧的单列统一格式渲染
             DiffRenderedView(diff: session.diff,
