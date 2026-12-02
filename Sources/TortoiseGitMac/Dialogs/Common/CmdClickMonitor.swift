@@ -81,10 +81,9 @@ final class CmdClickMonitor {
         guard event.type == .leftMouseDown else { return event }
 
         // 无条件记录每个左键点击，用于定位事件是否流经监听器
-        let hasCmd = event.modifierFlags
-            .intersection(.deviceIndependentFlagsMask)
-            .contains(.command)
-        ClickDiag.write("mouseDown winMatch=\(event.window === attachedWindow) cmd=\(hasCmd) pt=\(event.locationInWindow)")
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let hasCmd = flags.contains(.command)
+        ClickDiag.write("mouseDown winMatch=\(event.window === attachedWindow) cmd=\(hasCmd) flags=0x\(String(flags.rawValue, radix: 16)) pt=\(event.locationInWindow)")
 
         guard event.window === attachedWindow,
               hasCmd
