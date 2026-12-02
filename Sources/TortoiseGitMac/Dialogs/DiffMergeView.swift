@@ -34,8 +34,7 @@ struct DiffMergeView: View {
                                 MergeRowView(row: row,
                                              paneWidth: paneWidth,
                                              wrapLines: state.wrapLines,
-                                             leftOffset: state.leftScroll,
-                                             rightOffset: state.rightScroll,
+                                             horizontalOffset: state.horizontalOffset,
                                              isCurrent: row.changeGroup != nil
                                                 && row.changeGroup == state.currentGroup)
                                     .id(row.id)
@@ -44,8 +43,8 @@ struct DiffMergeView: View {
                         .frame(minWidth: geo.size.width, alignment: .leading)
                         .padding(.bottom, 8)
                     }
-                    .background(DiffScrollWheelMonitor { isLeft, delta in
-                        scroll(isLeft: isLeft, by: delta, textViewport: textViewport)
+                    .background(DiffScrollWheelMonitor { _, delta in
+                        scroll(by: delta, textViewport: textViewport)
                     })
                     .onChange(of: state.currentGroup) { _, group in
                         scrollToCurrentGroup(group, proxy: proxy)
@@ -69,33 +68,35 @@ struct DiffMergeView: View {
     }
 
     private func scrollbarRow(paneWidth: CGFloat, textViewport: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            DiffPaneScrollbar(contentWidth: state.contentWidth(isLeft: true) + 12,
+        // 两栏共用一份偏移，所以两条滚动条的滑块位置、轨道比例完全一致：
+        // 拖任一条，另一条同步跟着走，两栏正文也就一起移动。
+        let sharedContentWidth = state.horizontalContentWidth + 12
+        let sharedOffset = Binding(get: { state.horizontalOffset },
+                                  set: { state.horizontalOffset = $0 })
+        return HStack(spacing: 0) {
+            DiffPaneScrollbar(contentWidth: sharedContentWidth,
                               viewportWidth: textViewport,
-                              offset: Binding(get: { state.leftScroll },
-                                              set: { state.leftScroll = $0 }))
+                              offset: sharedOffset)
                 .frame(width: paneWidth)
 
             Rectangle()
                 .fill(Color(nsColor: .separatorColor))
                 .frame(width: 1)
 
-            DiffPaneScrollbar(contentWidth: state.contentWidth(isLeft: false) + 12,
+            DiffPaneScrollbar(contentWidth: sharedContentWidth,
                               viewportWidth: textViewport,
-                              offset: Binding(get: { state.rightScroll },
-                                              set: { state.rightScroll = $0 }))
+                              offset: sharedOffset)
                 .frame(width: paneWidth)
         }
         .frame(height: 12)
         .background(Color(nsColor: .underPageBackgroundColor))
     }
 
-    /// 横向滚动（滚轮/触控板）：按栏钳制到 [0, 内容宽 - 可视宽]
-    private func scroll(isLeft: Bool, by delta: CGFloat, textViewport: CGFloat) {
-        let maximum = max(0, state.contentWidth(isLeft: isLeft) + 12 - textViewport)
+    /// 横向滚动（滚轮/触控板）：两栏同步，钳制到 [0, 内容宽 - 可视宽]
+    private func scroll(by delta: CGFloat, textViewport: CGFloat) {
+        let maximum = max(0, state.horizontalContentWidth + 12 - textViewport)
         guard maximum > 0 else { return }
-        let next = state.scrollOffset(isLeft: isLeft) + delta
-        state.setScrollOffset(min(max(next, 0), maximum), isLeft: isLeft)
+        state.horizontalOffset = min(max(state.horizontalOffset + delta, 0), maximum)
     }
 
     private func scrollToCurrentGroup(_ group: Int?, proxy: ScrollViewProxy) {
@@ -115,8 +116,8 @@ struct MergeRowView: View {
     let paneWidth: CGFloat
     /// 长行是否在栏内换行；关闭时正文按内容宽度铺开，由栏裁切并随横向偏移移动
     var wrapLines: Bool = true
-    var leftOffset: CGFloat = 0
-    var rightOffset: CGFloat = 0
+    /// 两栏共用的横向偏移（点）：两栏永远看同一列字符
+    var horizontalOffset: CGFloat = 0
     let isCurrent: Bool
 
     /// 行号列宽度（含右侧间距）。横向滚动上限要靠它算，避免两头对不上。
@@ -160,8 +161,7 @@ struct MergeRowView: View {
                 .fill(Color(nsColor: .separatorColor))
                 .frame(width: 1)
             pane(row.right, side: .new)
-        }
-        .background(isCurrent ? Color.accentColor.opacity(0.12) : .clear)
+        }        .background(isCurrent ? Color.accentColor.opacity(0.12) : .clear)
         .overlay(alignment: .leading) {
             if isCurrent {
                 Rectangle()
@@ -182,7 +182,7 @@ struct MergeRowView: View {
                 // 正文单独裁切在「行号列右侧」的区域内：不换行时正文整体左移，
                 // 若不裁切会盖住行号（行号必须始终可见，与 TortoiseGitMerge 一致）
                 cellContent(cell, side: side)
-                    .offset(x: wrapLines ? 0 : -offset(for: side))
+                    .offset(x: wrapLines ? 0 : -horizontalOffset)
                     .frame(width: max(paneWidth - Self.lineNumberWidth, 1), alignment: .leading)
                     .clipped()
             } else {
@@ -197,10 +197,6 @@ struct MergeRowView: View {
         // 兜底：极端长串（无可断行点）也不能画到隔壁栏去
         .clipped()
         .background(background(for: cell))
-    }
-
-    private func offset(for side: Side) -> CGFloat {
-        side == .old ? leftOffset : rightOffset
     }
 
     private func background(for cell: SideCell?) -> Color {

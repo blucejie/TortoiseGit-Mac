@@ -17,17 +17,19 @@ final class DiffMergeState: ObservableObject {
         didSet {
             guard oldValue != selectedFileID else { return }
             // 换文件后横向位置没有意义（每栏内容宽度都变了）
-            leftScroll = 0
-            rightScroll = 0
+            horizontalOffset = 0
             measureContentWidths()
         }
     }
 
     /// 长行是否在栏内换行。关掉后每栏底部出现横向滚动条（对应 TortoiseGitMerge 的「换行」）。
     @Published private(set) var wrapLines: Bool = DiffPreferences.loadWrap()
-    /// 关闭换行时两栏各自的横向偏移（点）。行号列不跟着移动，只滚动正文。
-    @Published var leftScroll: CGFloat = 0
-    @Published var rightScroll: CGFloat = 0
+    /// 关闭换行时两栏**共用**的横向偏移（点）。
+    ///
+    /// 两栏是同一份文件的左右版本，比较时看的是「同一列」的字符；
+    /// 各自独立滚动会让两栏滑到不同位置、上下对不上，所以偏移只有一份：
+    /// 拖任一条滚动条、在任一栏横向滚动，两栏正文一起移动。
+    @Published var horizontalOffset: CGFloat = 0
     /// 两栏正文的最大宽度（点），关闭换行时才有意义
     @Published private(set) var leftContentWidth: CGFloat = 0
     @Published private(set) var rightContentWidth: CGFloat = 0
@@ -44,8 +46,7 @@ final class DiffMergeState: ObservableObject {
         sideBySide = SideBySideDiff.build(from: diff, options: options)
         selectedFileID = sideBySide.files.first?.id
         currentGroup = currentFile?.firstChangeGroup
-        leftScroll = 0
-        rightScroll = 0
+        horizontalOffset = 0
         measureContentWidths()
     }
 
@@ -75,22 +76,14 @@ final class DiffMergeState: ObservableObject {
         guard wrapLines != value else { return }
         wrapLines = value
         DiffPreferences.saveWrap(value)
-        leftScroll = 0
-        rightScroll = 0
+        horizontalOffset = 0
         measureContentWidths()
     }
 
-    func contentWidth(isLeft: Bool) -> CGFloat {
-        isLeft ? leftContentWidth : rightContentWidth
-    }
-
-    /// 横向偏移（供视图绑定，写入时由视图按几何钳制）
-    func scrollOffset(isLeft: Bool) -> CGFloat {
-        isLeft ? leftScroll : rightScroll
-    }
-
-    func setScrollOffset(_ value: CGFloat, isLeft: Bool) {
-        if isLeft { leftScroll = value } else { rightScroll = value }
+    /// 横向可滚动的内容宽度：取两栏中较长的一栏，
+    /// 这样两栏都能滚到各自行尾（较短的一栏滚完后留白，不影响阅读）。
+    var horizontalContentWidth: CGFloat {
+        max(leftContentWidth, rightContentWidth)
     }
 
     /// 只有关闭换行时才需要量宽度；打开换行时清零，避免残留值让滚动条误显示。
