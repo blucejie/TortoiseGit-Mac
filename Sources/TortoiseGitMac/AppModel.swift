@@ -216,6 +216,29 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Finder 菜单「从 TortoiseGit 移除」：按目录路径移除，找不到时给出提示。
+    /// 与 `removeRepo(_:)` 的区别只是入参形态——菜单进来的是 URL，不是 RepoRef。
+    func removeRepo(at url: URL) {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard let repo = repos.first(where: { $0.root == path }) else {
+            append("这个目录没有注册过，无需移除：\(path)", error: true)
+            return
+        }
+        removeRepo(repo)
+    }
+
+    /// Finder 菜单「刷新状态」：强制重扫某个仓库，立刻更新角标与摘要。
+    /// 适用于扩展的状态缓存落后（比如刚在终端里改完东西）。
+    func refreshRepo(at url: URL) {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard coordinator != nil else {
+            append("状态引擎还没就绪，无法刷新：\(path)", error: true)
+            return
+        }
+        coordinator?.rescan(path: path, force: true)
+        append("已刷新仓库状态：\(path)", error: false)
+    }
+
     func removeRepo(_ repo: RepoRef) {
         var registry = channel.readRegistry()
         registry.repos.removeAll { $0.root == repo.root }

@@ -37,6 +37,24 @@ final class DialogRouter {
             openPlain(key: "help", title: "帮助",
                       content: AnyView(HelpView()), size: NSSize(width: 740, height: 620))
             return
+        case .terminal:
+            openTerminal(at: paths.first ?? root)
+            return
+        case .addRepo:
+            // 不需要 git 仓库实例：注册表只认目录路径，BadgeWatcher 自己会处理非仓库目录
+            AppModel.shared.registerRepo(paths.first ?? root)
+            return
+        case .removeRepo:
+            AppModel.shared.removeRepo(at: paths.first ?? root)
+            return
+        case .refresh:
+            AppModel.shared.refreshRepo(at: root)
+            return
+        case .selfCheck:
+            // 结果写进主窗口的日志面板，所以先把主窗口带到前台
+            MainWindowPolicy.shared.userWantsDashboard()
+            AppModel.shared.runSelfCheck()
+            return
         default:
             break
         }
@@ -331,6 +349,61 @@ final class DialogRouter {
         openPlain(key: "init", title: "创建仓库",
                   content: AnyView(InitRepoView(session: session)),
                   size: NSSize(width: 660, height: 360))
+    }
+
+    /// 「在终端中打开」：cd 到仓库根（或选中的文件所在目录）再拉起终端。
+    ///
+    /// 直接 AppleScript `do script` 让终端立刻执行 cd，而不是只开一个停在目录的新窗口。
+    /// iTerm 在运行时优先用它，避免再弹一个原生 Terminal 窗口。
+    private func openTerminal(at url: URL) {
+        var directory = url
+        var isDir: ObjCBool = false
+        FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDir)
+        if !isDir.boolValue { directory = directory.deletingLastPathComponent() }
+
+        let escaped = directory.path.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "cd \"\(escaped)\" && clear"
+
+        let itermsRunning = NSWorkspace.shared.runningApplications.contains(where: {
+            $0.bundleURL?.lastPathComponent == "iTerm.app"
+        })
+        let sources: [(app: String, source: String)] = itermsRunning
+            ? [("iTerm", """
+                tell application "iTerm"
+                    create window with default profile
+                    tell current session of current window to write text "\(script)"
+                end tell
+                """),
+               ("Terminal", """
+                tell application "Terminal"
+                    activate
+                    do script "\(script)"
+                end tell
+                """)]
+            : [("Terminal", """
+                tell application "Terminal"
+                    activate
+                    do script "\(script)"
+                end tell
+                """)]
+
+        for (name, source) in sources {
+            if runAppleScript(source) { return }
+            // 第一个失败（没授权自动化之类）就试下一个；都失败再走兜底
+            if name == "Terminal" { break }
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-a", "Terminal", directory.path]
+        try? process.run()
+    }
+
+    private func runAppleScript(_ source: String) -> Bool {
+        guard let script = NSAppleScript(source: source) else { return false }
+        var error: NSDictionary?
+        script.executeAndReturnError(&error)
+        return error == nil
     }
 
     // MARK: - 窗口

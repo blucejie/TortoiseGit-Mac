@@ -371,6 +371,56 @@ extension GitRepository {
         return commits.reversed().map { RebaseStep(hash: $0.shortHash, subject: $0.subject) }
     }
 
+    /// 改写一条历史提交的信息。
+    ///
+    /// - 目标就是 HEAD：直接 `commit --amend`，不改写任何其它提交。
+    /// - 更要紧的历史提交：只能 rebase。这里刻意比 TortoiseGit 保守——目标之后的区间里
+    ///   只要有合并提交就拒绝，因为交互式 rebase 默认会把合并压平，等于静默改坏历史。
+    public func rewordCommit(hash: String, message: String) async throws -> GitResult {
+        let headResult = try await executor.run(["rev-parse", "HEAD"], in: root, timeout: 15)
+        let head = headResult.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let target = try await executor.run(["rev-parse", "\(hash)^{commit}"], in: root, timeout: 15)
+        let targetHash = target.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard target.exitCode == 0 else {
+            throw GitError.nonZeroExit(target.exitCode, target.stderr)
+        }
+
+        if targetHash == head {
+            return try await executor.runWithStdin(["commit", "--amend", "-F", "-"],
+                                                   input: message, in: root, timeout: 120)
+        }
+
+        // 目标之后（含目标）的提交，从旧到新。
+        // 不用 target^..HEAD 区间：目标是根提交时 target^ 不存在，git 会报
+        // 「unknown revision」这种用户看不懂的错。直接按日志顺序定位。
+        let history = try await log(limit: 2000).commits
+        guard let targetIndex = history.firstIndex(where: {
+            $0.hash == targetHash || targetHash.hasPrefix($0.shortHash)
+        }) else {
+            throw GitError.launchFailed("找不到提交 \(String(targetHash.prefix(8)))，它可能不在当前分支的历史里")
+        }
+        let after = Array(history[...targetIndex])
+        if after.contains(where: \.isMerge) {
+            throw GitError.launchFailed("这条提交之后还有合并提交，改写信息会把合并压平，已取消。"
+                                        + "\n请先完成合并，或用命令行 git rebase -i --rebase-merges。")
+        }
+
+        var steps = after.reversed().map { RebaseStep(hash: $0.shortHash, subject: $0.subject) }
+        guard let index = steps.firstIndex(where: {
+            $0.hash == targetHash || targetHash.hasPrefix($0.hash)
+        }) else {
+            throw GitError.launchFailed("要改写的那条提交不在 rebase 范围内")
+        }
+        steps[index].action = .reword
+        steps[index].newMessage = message
+
+        // 目标就是根提交时没有 parent，git rebase -i 的 base 要用 --root
+        if targetIndex + 1 >= history.count {
+            return try await interactiveRebase(base: "--root", steps: steps)
+        }
+        return try await interactiveRebase(base: history[targetIndex + 1].hash, steps: steps)
+    }
+
     // MARK: - 储藏
 
     public func stashes() async throws -> [StashEntry] {

@@ -408,18 +408,10 @@ enum FeatureNaming {
         }
     }
 
+    /// 占位窗口里只在动词真的没有窗口时才显示。
+    /// 早年 blame / 版本图 / 变基 / 补丁都落在这里，现在都有真实窗口了，
+    /// 对应的「为什么没有」说明已随实现删除——别在这里堆过时的解释。
     static func note(_ verb: TGVerb) -> String? {
-        switch verb {
-        case .blame:
-            return "在原生界面里显示逐行作者需要自绘代码视图。当前可先用终端执行 git blame。"
-        case .revisionGraph:
-            return "需要绘制提交图谱，工作量较大，安排在后续版本。日志窗口已能看合并关系。"
-        case .rebase, .merge:
-            return "交互式变基依赖终端交互，会用独立的逐步向导实现，而不是直接透传。"
-        case .createPatch, .applyPatch:
-            return "补丁流程将复用文件选择窗口，当前可先用终端 git format-patch / git am。"
-        default:
-            return nil
-        }
+        nil
     }
 }

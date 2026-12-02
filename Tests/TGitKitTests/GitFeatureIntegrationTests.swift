@@ -460,3 +460,80 @@ extension GitFeatureIntegrationTests {
         XCTAssertEqual(after.first?.subject, "feature：改同一行", "提交信息沿用被拣选的提交")
     }
 }
+
+extension GitFeatureIntegrationTests {
+    /// 改写最新提交的信息：走 amend，其它提交不受影响
+    func testRewordHeadUsesAmend() async throws {
+        try write("a\n", to: "a.txt")
+        try await commitAll("原来的信息")
+        try write("b\n", to: "b.txt")
+        try await commitAll("第二条")
+        let before = try await repository.log(limit: 10).commits
+        let beforeHash = before[0].hash
+
+        let result = try await repository.rewordCommit(hash: beforeHash, message: "改后的信息\n\n正文也保留")
+        XCTAssertEqual(result.exitCode, 0, "改写应成功：\(result.stderr)")
+
+        let after = try await repository.log(limit: 10).commits
+        XCTAssertEqual(after.count, before.count, "amend 不应增减提交")
+        XCTAssertEqual(after[0].subject, "改后的信息")
+        XCTAssertEqual(after[0].body, "正文也保留")
+        XCTAssertNotEqual(after[0].hash, beforeHash, "amend 会产生新的提交号")
+        // 之前的提交不动
+        XCTAssertEqual(after[1].hash, before[1].hash)
+    }
+
+    /// 改写历史提交：走交互式 rebase，之后的提交全部重写
+    func testRewordHistoricalCommitRebasesFollowingOnes() async throws {
+        try write("1\n", to: "a.txt")
+        try await commitAll("第一版")
+        try write("2\n", to: "a.txt")
+        try await commitAll("第二版")
+        try write("3\n", to: "a.txt")
+        try await commitAll("第三版")
+        let before = try await repository.log(limit: 10).commits
+        XCTAssertEqual(before.count, 3)
+        let target = before[1] // 中间那条
+
+        let result = try await repository.rewordCommit(hash: target.hash, message: "第二版（改写）")
+        XCTAssertEqual(result.exitCode, 0, "rebase 应成功：\(result.stderr)")
+
+        let after = try await repository.log(limit: 10).commits
+        XCTAssertEqual(after.count, before.count, "改写信息不应增减提交")
+        XCTAssertEqual(after[1].subject, "第二版（改写）")
+        XCTAssertEqual(after[2].subject, "第一版", "更早的提交不动")
+        // 目标之后（含目标）的提交号全部变化
+        XCTAssertNotEqual(after[1].hash, before[1].hash)
+        XCTAssertNotEqual(after[0].hash, before[0].hash)
+        XCTAssertEqual(after[2].hash, before[2].hash, "目标之前的提交号不变")
+
+        // 内容必须原样保留
+        let content = try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8)
+        XCTAssertEqual(content, "3\n")
+    }
+
+    /// 目标之后有合并提交时必须拒绝，否则交互式 rebase 会把合并压平
+    func testRewordRefusesWhenMergeCommitFollows() async throws {
+        try write("base\n", to: "a.txt")
+        try await commitAll("初始")
+        _ = try await repository.createBranch("side", checkout: true)
+        try write("side\n", to: "b.txt")
+        try await commitAll("侧分支")
+        _ = try await repository.checkout(branch: "main")
+        try write("main\n", to: "c.txt")
+        try await commitAll("主分支")
+        _ = try await repository.merge("side") // 产生合并提交
+        let before = try await repository.log(limit: 10).commits
+        let oldCommit = before.last! // 合并之前的提交
+
+        do {
+            _ = try await repository.rewordCommit(hash: oldCommit.hash, message: "不该成功")
+            XCTFail("改写合并之后的提交必须拒绝")
+        } catch let error as GitError {
+            XCTAssertTrue(String(describing: error).contains("合并"), "错误信息要说明原因：\(error)")
+        }
+
+        let after = try await repository.log(limit: 10).commits
+        XCTAssertEqual(after.map(\.hash), before.map(\.hash), "拒绝后历史不能有任何变化")
+    }
+}

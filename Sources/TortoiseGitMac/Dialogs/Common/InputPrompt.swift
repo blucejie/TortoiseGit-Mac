@@ -43,6 +43,47 @@ enum InputPrompt {
         }
     }
 
+    /// 多行输入（提交信息用）。
+    ///
+    /// 单行 `NSTextField` 会把换行吃掉——提交信息有「标题 + 空行 + 正文」的固定结构，
+    /// 硬压成一行等于毁掉格式，所以这里换成 NSTextView。
+    static func multiline(title: String,
+                          message: String,
+                          initial: String,
+                          confirm: String = "确定") -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: confirm)
+        alert.addButton(withTitle: "取消")
+
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 380, height: 110))
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        scroll.autohidesScrollers = true
+
+        let textView = NSTextView(frame: scroll.bounds)
+        textView.isRichText = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        textView.string = initial
+        textView.textContainer?.widthTracksTextView = true
+        textView.autoresizingMask = [.width]
+        scroll.documentView = textView
+        alert.accessoryView = scroll
+        alert.window.initialFirstResponder = textView
+
+        while true {
+            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+            let value = textView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else {
+                alert.informativeText = "提交信息不能为空"
+                continue
+            }
+            return value
+        }
+    }
+
     /// 名字 + 说明两个输入框（建标签用：说明为空即轻量标签）。
     static func nameAndNote(title: String,
                             message: String,

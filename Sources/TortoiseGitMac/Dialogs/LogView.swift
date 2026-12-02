@@ -417,6 +417,26 @@ final class LogSession: ObservableObject {
         return ok
     }
 
+    /// 改写某条提交的信息。
+    ///
+    /// 最新提交走 amend（不动其它提交）；历史提交只能 rebase，
+    /// 会重写它之后所有提交的提交号——这一点必须在确认框里说清楚。
+    func editMessage(of commit: CommitEntry, to message: String) async -> Bool {
+        let ok = await actions.run("改写 \(commit.shortHash) 的提交信息") {
+            let r = try await self.repository.rewordCommit(hash: commit.hash, message: message)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success, text: "已改写提交信息",
+                            detail: "提交号已变化；如果这条提交已经推送过，需要强推才能覆盖远程。")
+            await reload()
+        } else {
+            notice = Notice(level: .failure, text: "改写提交信息失败", detail: actions.errorText)
+        }
+        return ok
+    }
+
     /// 把文件恢复到某个提交的版本（同时更新暂存区与工作区）
     func restoreFile(_ path: String, from hash: String) async -> Bool {
         let name = (path as NSString).lastPathComponent
@@ -691,6 +711,9 @@ struct LogView: View {
         Button("在此提交上打标签…") {
             createTag(at: commit)
         }
+        Button("编辑提交信息…") {
+            editMessage(of: commit)
+        }
         if !commit.isMerge {
             Button("拣选此提交到当前分支…") {
                 pendingCherryPick = commit
@@ -726,6 +749,31 @@ struct LogView: View {
         CommitPrompt.createTag(at: commit) { name, message in
             Task { _ = await session.createTag(named: name, message: message, at: commit) }
         }
+    }
+
+    /// 改写提交信息：最新提交直接改；历史提交先确认会重写后续提交号
+    private func editMessage(of commit: CommitEntry) {
+        let initial = commit.body.isEmpty ? commit.subject : commit.subject + "\n\n" + commit.body
+        guard let message = InputPrompt.multiline(
+            title: "改写 \(commit.shortHash) 的提交信息",
+            message: "第一行是标题，之后空一行写正文。",
+            initial: initial,
+            confirm: "保存"
+        ) else { return }
+
+        let isHead = session.commits.first?.hash == commit.hash
+        if !isHead {
+            let behind = session.commits.prefix { $0.hash != commit.hash }.count
+            let alert = NSAlert()
+            alert.messageText = "改写历史提交？"
+            alert.informativeText = "这条提交不是最新提交，改写信息会把包括它在内的 \(behind + 1) 条提交"
+                + "重写成新的提交号。已经推送过的分支需要强推才能覆盖远程。"
+            alert.addButton(withTitle: "改写")
+            alert.addButton(withTitle: "取消")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+
+        Task { _ = await session.editMessage(of: commit, to: message) }
     }
 
     private var toolbar: some View {
