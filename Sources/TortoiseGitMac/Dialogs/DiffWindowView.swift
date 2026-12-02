@@ -3,15 +3,27 @@ import SwiftUI
 import TGitCore
 import TGitKit
 
-/// 独立差异窗口：从右键菜单「显示差异」直接打开，不经过日志窗口。
+/// 独立差异窗口：从右键菜单「与上一版本比较」等直接打开，不经过日志窗口。
+///
+/// `.diff` / `.diffPrevious` 走 TortoiseGitMerge 式双栏视图（`.merge`），
+/// `.unified`（显示原始补丁）保留旧的单列视图（`.rawPatch`）。
 @MainActor
 final class DiffSession: ObservableObject {
+    enum Style {
+        /// 双栏对照（默认）
+        case merge
+        /// 原始补丁（统一格式单列）
+        case rawPatch
+    }
+
     let root: URL
     let relativePaths: [String]
+    let style: Style
     @Published private(set) var diff: UnifiedDiff = .empty
     @Published private(set) var isLoading = false
     @Published private(set) var errorText: String?
     @Published var mode: Mode = .worktree
+    let mergeState = DiffMergeState()
 
     enum Mode: String, CaseIterable, Identifiable {
         case worktree = "工作区 vs 上次提交"
@@ -20,11 +32,14 @@ final class DiffSession: ObservableObject {
     }
 
     private let repository: GitRepository
+    /// 上次跑 git 时用的选项参数，用来判断选项变化要不要重跑 git
+    private var lastGitArguments: [String] = []
 
-    init(root: URL, repository: GitRepository, relativePaths: [String]) {
+    init(root: URL, repository: GitRepository, relativePaths: [String], style: Style = .merge) {
         self.root = root
         self.repository = repository
         self.relativePaths = relativePaths
+        self.style = style
     }
 
     var title: String {
@@ -45,28 +60,47 @@ final class DiffSession: ObservableObject {
                     diff = .empty
                     errorText = "文件已从磁盘删除，无法显示逐行差异"
                 } else {
-                    diff = try await repository.diff(mode: gitMode, path: path)
+                    diff = try await repository.diff(mode: gitMode, path: path,
+                                                     options: mergeState.options)
                 }
             } else {
                 var merged: [FileDiff] = []
                 var duration: TimeInterval = 0
                 for path in relativePaths {
-                    let part = try await repository.diff(mode: gitMode, path: path)
+                    let part = try await repository.diff(mode: gitMode, path: path,
+                                                         options: mergeState.options)
                     merged.append(contentsOf: part.files)
                     duration += part.duration
                 }
                 diff = UnifiedDiff(files: merged, rawText: "", duration: duration)
             }
+            mergeState.bindAndKeep(diff)
+            lastGitArguments = mergeState.options.gitArguments
         } catch {
             errorText = String(describing: error)
         }
         isLoading = false
     }
+
+    /// 工具栏选项变化：git 参数变了就重跑 git，否则只重算词级高亮。
+    func optionsChanged(_ options: DiffOptions) {
+        if options.gitArguments != lastGitArguments {
+            Task { await load() }
+        } else {
+            mergeState.rebindInline()
+        }
+    }
 }
 
 struct DiffWindowView: View {
     @ObservedObject var session: DiffSession
+    @ObservedObject var mergeState: DiffMergeState
     @Environment(\.dismiss) private var dismiss
+
+    init(session: DiffSession) {
+        self.session = session
+        self.mergeState = session.mergeState
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,6 +126,12 @@ struct DiffWindowView: View {
                     Task { await session.load() }
                 }
 
+                if session.style == .merge {
+                    DiffToolbarView(state: mergeState) { options in
+                        session.optionsChanged(options)
+                    }
+                }
+
                 if session.isLoading {
                     ProgressView().controlSize(.small)
                 }
@@ -112,8 +152,7 @@ struct DiffWindowView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .textBackgroundColor))
             } else {
-                DiffRenderedView(diff: session.diff,
-                                 emptyText: session.isLoading ? "读取中…" : "没有差异")
+                mainContent
             }
 
             Divider()
@@ -121,6 +160,11 @@ struct DiffWindowView: View {
             HStack {
                 if !session.diff.files.isEmpty {
                     Text("+\(session.diff.totalAdded)  −\(session.diff.totalDeleted)  ·  \(session.diff.files.count) 个文件")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                if session.style == .merge && !mergeState.sideBySide.isEmpty {
+                    Text("差异 \(mergeState.positionText)")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -133,8 +177,34 @@ struct DiffWindowView: View {
             .padding(.vertical, 7)
             .background(.bar)
         }
-        .frame(minWidth: 720, minHeight: 520)
+        .frame(minWidth: 820, minHeight: 560)
         .task { await session.load() }
+    }
+
+    @ViewBuilder
+    private var mainContent: some View {
+        if session.style == .rawPatch {
+            // 「显示原始补丁」：保留旧的单列统一格式渲染
+            DiffRenderedView(diff: session.diff,
+                             emptyText: session.isLoading ? "读取中…" : "没有差异")
+        } else if session.mergeState.sideBySide.files.count > 1 {
+            // 多文件：左侧文件列表 + 右侧双栏（TortoiseGitMerge 布局）
+            HSplitView {
+                DiffFileListView(files: session.mergeState.sideBySide.files,
+                                  selectedID: Binding(
+                                      get: { session.mergeState.selectedFileID },
+                                      set: { session.mergeState.selectedFileID = $0 }))
+                    .frame(minWidth: 160, idealWidth: 220, maxWidth: 420, maxHeight: .infinity)
+
+                DiffMergeView(state: mergeState,
+                              emptyText: session.isLoading ? "读取中…" : "没有差异",
+                              isLoading: session.isLoading)
+            }
+        } else {
+            DiffMergeView(state: mergeState,
+                          emptyText: session.isLoading ? "读取中…" : "没有差异",
+                          isLoading: session.isLoading)
+        }
     }
 }
 

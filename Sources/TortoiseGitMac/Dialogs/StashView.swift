@@ -13,6 +13,8 @@ final class StashSession: DialogSession {
     @Published private(set) var preview: UnifiedDiff = .empty
     @Published private(set) var isLoading = false
     @Published private(set) var detailLoading = false
+    let mergeState = DiffMergeState()
+    private var lastGitArguments: [String] = []
 
     @Published var newMessage = ""
     @Published var includeUntracked = true
@@ -41,10 +43,22 @@ final class StashSession: DialogSession {
     }
 
     func loadPreview() async {
-        guard let index = selectedIndex else { preview = .empty; return }
+        guard let index = selectedIndex else { preview = .empty; mergeState.bindAndKeep(.empty); return }
         detailLoading = true
-        preview = (try? await repository.stashDiff(index: index)) ?? .empty
+        let diff = (try? await repository.stashDiff(index: index, options: mergeState.options)) ?? .empty
+        preview = diff
+        mergeState.bindAndKeep(diff)
+        lastGitArguments = mergeState.options.gitArguments
         detailLoading = false
+    }
+
+    /// 工具栏选项变化：git 参数变了就重新加载储藏补丁，否则只重算词级高亮。
+    func optionsChanged(_ options: DiffOptions) {
+        if options.gitArguments != lastGitArguments {
+            Task { await loadPreview() }
+        } else {
+            mergeState.rebindInline()
+        }
     }
 
     func push() async {
@@ -234,8 +248,9 @@ struct StashView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             Divider()
-            DiffRenderedView(diff: session.preview,
-                             emptyText: session.selected == nil ? "选择左侧的储藏查看内容" : "这条储藏没有差异")
+            MultiFileMergeDiffView(state: session.mergeState,
+                                   emptyText: session.selected == nil ? "选择左侧的储藏查看内容" : "这条储藏没有差异",
+                                   onChange: { session.optionsChanged($0) })
         }
     }
 }

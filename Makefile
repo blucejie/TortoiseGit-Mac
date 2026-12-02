@@ -50,7 +50,7 @@ verify:
 # 不会正常退出（测试全过但不返回），关掉它之后 swift test 才能拿到退出码。
 test:
 	@swift test --disable-sandbox --disable-swift-testing \
-		--filter "StatusEngineParseTests|UnifiedDiffParserTests|GitRepositoryLogParseTests"
+		--filter "StatusEngineParseTests|UnifiedDiffParserTests|GitRepositoryLogParseTests|SideBySideDiffTests|InlineDifferTests|DiffOptionsTests"
 
 test-all:
 	@swift test --disable-sandbox --disable-swift-testing

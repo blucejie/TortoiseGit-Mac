@@ -1,4 +1,5 @@
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// 日志窗口的视图模型：分页拉取提交、选中后取文件列表与补丁。
@@ -17,6 +18,32 @@ final class LogSession: ObservableObject {
     @Published private(set) var errorText: String?
     @Published var filter = ""
     @Published var pathFilter: String?
+    let mergeState = DiffMergeState()
+    private var lastGitArguments: [String] = []
+    private var lastSelectedFile: CommitFileChange?
+
+    // MARK: 对比模式（对齐 TortoiseGit 的 Compare revisions）
+
+    /// 对比副选；nil = 非对比模式。主选仍是 selectedHash。
+    @Published private(set) var comparisonHash: String?
+    /// 对比区间的全量 diff（文件列表来源，选中文件时从内存切片）
+    @Published private(set) var compareDiff: UnifiedDiff = .empty
+
+    var isComparing: Bool { comparisonHash != nil }
+
+    /// 对比区间：日志列表从新到旧，索引大的为 older
+    var comparisonRange: (older: String, newer: String)? {
+        guard let a = selectedHash, let b = comparisonHash,
+              let ia = commits.firstIndex(where: { $0.hash == a }),
+              let ib = commits.firstIndex(where: { $0.hash == b }) else { return nil }
+        return ia > ib ? (a, b) : (b, a)
+    }
+
+    // MARK: 操作反馈（对齐 TortoiseGit 的 reset/revert/checkout）
+
+    typealias Notice = RepoSession.Notice
+    let actions = ActionSession()
+    @Published var notice: Notice?
 
     private let pageSize = 200
     private var loadTask: Task<Void, Never>?
@@ -48,7 +75,7 @@ final class LogSession: ObservableObject {
             let page = try await repository.log(limit: pageSize, skip: 0, path: pathFilter)
             commits = page.commits
             hasMore = page.hasMore
-            if let first = commits.first, selectedHash == nil {
+            if let first = commits.first, selectedHash == nil, comparisonHash == nil {
                 await select(commit: first)
             }
         } catch {
@@ -75,6 +102,16 @@ final class LogSession: ObservableObject {
     }
 
     func select(commit: CommitEntry) async {
+        if comparisonHash != nil {
+            await exitComparison()
+            if selectedHash == commit.hash {
+                // 恢复单提交视图：重新加载当前文件
+                if let file = lastSelectedFile {
+                    await select(file: file, in: commit.hash)
+                }
+                return
+            }
+        }
         guard selectedHash != commit.hash else { return }
         selectedHash = commit.hash
         changes = []
@@ -91,32 +128,219 @@ final class LogSession: ObservableObject {
         }
     }
 
+    // MARK: - 对比模式
+
+    /// ⌘ 点击（或右键菜单）：进入/切换/退出对比
+    func toggleComparison(with commit: CommitEntry) async {
+        switch CommitComparison.plan(comparisonHash: comparisonHash,
+                                     selectedHash: selectedHash,
+                                     target: commit.hash) {
+        case .exit:
+            await exitComparison()
+        case .alreadyPrimary:
+            notice = Notice(level: .info,
+                            text: "当前提交是对比的基准版本",
+                            detail: "按住 ⌘ 点击另一个提交开始对比。")
+        case .becomePrimary:
+            // 此刻 comparisonHash == nil，select 不会误触 exitComparison
+            await select(commit: commit)
+            notice = Notice(level: .info,
+                            text: "已选 \(commit.shortHash) 为对比基准",
+                            detail: "再按住 ⌘ 点击另一个提交开始对比。")
+        case .becomeSecondary:
+            comparisonHash = commit.hash
+            selectedPath = nil
+            diff = .empty
+            await loadComparison()
+        }
+    }
+
+    func exitComparison() async {
+        comparisonHash = nil
+        compareDiff = .empty
+        // 恢复单提交视图
+        if let hash = selectedHash {
+            if let file = lastSelectedFile {
+                await select(file: file, in: hash)
+            } else {
+                diff = .empty
+                mergeState.bindAndKeep(.empty)
+            }
+        }
+    }
+
+    private func loadComparison() async {
+        guard let range = comparisonRange else { return }
+        do {
+            let result = try await repository.diff(mode: .range(range.older, range.newer),
+                                                   options: mergeState.options)
+            compareDiff = result
+            lastGitArguments = mergeState.options.gitArguments
+        } catch {
+            errorText = String(describing: error)
+        }
+    }
+
+    /// 对比模式下选中文件：从 compareDiff 内存切片绑定，零二次 git 调用
+    func selectComparedFile(_ file: FileDiff) {
+        selectedPath = file.displayPath
+        let single = UnifiedDiff(files: [file], rawText: "", duration: compareDiff.duration)
+        diff = single
+        mergeState.bindAndKeep(single)
+    }
+
     func select(file: CommitFileChange, in hash: String) async {
         selectedPath = file.path
+        lastSelectedFile = file
         loadTask?.cancel()
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let result = try await repository.diff(mode: .commitFile(hash, file.path))
+                let result = try await repository.diff(mode: .commitFile(hash, file.path),
+                                                       options: mergeState.options)
                 guard !Task.isCancelled else { return }
                 diff = result
+                mergeState.bindAndKeep(result)
+                lastGitArguments = mergeState.options.gitArguments
             } catch {
                 guard !Task.isCancelled else { return }
                 diff = .empty
+                mergeState.bindAndKeep(.empty)
                 errorText = String(describing: error)
             }
         }
         loadTask = task
+    }
+
+    /// 工具栏选项变化：git 参数变了就重新加载，否则只重算词级高亮。
+    func optionsChanged(_ options: DiffOptions) {
+        guard options.gitArguments != lastGitArguments else {
+            mergeState.rebindInline()
+            return
+        }
+        if isComparing {
+            Task { await loadComparison() }
+        } else if let hash = selectedHash, let file = lastSelectedFile {
+            Task { await select(file: file, in: hash) }
+        }
+    }
+
+    // MARK: - 操作（重置 / 反转 / 检出 / 恢复文件）
+
+    /// 重置分支到某提交（对齐 TortoiseGit "Reset to this revision"）
+    func resetBranch(to commit: CommitEntry, mode: GitRepository.GitResetMode) async -> Bool {
+        let ok = await actions.run("重置到 \(commit.shortHash)（\(mode.label)）") {
+            let r = try await self.repository.reset(reference: commit.hash, mode: mode)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success, text: "已重置到 \(commit.shortHash)", detail: nil)
+            await reload()
+            await clearStaleSelection()
+        } else {
+            notice = Notice(level: .failure, text: "重置失败", detail: actions.errorText)
+        }
+        return ok
+    }
+
+    /// 反转提交：git revert --no-commit，反向改动进暂存区不自动提交
+    /// （对齐 TortoiseGit "Revert changes by this commit"）
+    func revertCommit(_ commit: CommitEntry) async -> Bool {
+        let ok = await actions.run("反转提交 \(commit.shortHash)") {
+            let r = try await self.repository.revertCommitNoCommit(hash: commit.hash)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success, text: "反向改动已应用到暂存区",
+                            detail: "请到提交窗口确认并提交。")
+        } else {
+            let conflicts = await repository.unmergedPaths()
+            if !conflicts.isEmpty {
+                notice = Notice(level: .warning,
+                                text: "反转提交有冲突，反向改动已部分应用",
+                                detail: conflicts.joined(separator: "\n")
+                                    + "\n解决冲突后到提交窗口确认；要取消可执行 git revert --abort")
+            } else {
+                notice = Notice(level: .failure, text: "反转提交失败", detail: actions.errorText)
+            }
+        }
+        return ok
+    }
+
+    /// 检出某提交（分离 HEAD）
+    func checkoutCommit(_ commit: CommitEntry) async -> Bool {
+        let ok = await actions.run("检出 \(commit.shortHash)") {
+            let r = try await self.repository.checkout(reference: commit.hash)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .info, text: "已检出 \(commit.shortHash)（分离 HEAD）",
+                            detail: "之后提交不会移动任何分支。")
+            await reload()
+        } else {
+            notice = Notice(level: .failure, text: "检出失败", detail: actions.errorText)
+        }
+        return ok
+    }
+
+    /// 把文件恢复到某个提交的版本（同时更新暂存区与工作区）
+    func restoreFile(_ path: String, from hash: String) async -> Bool {
+        let name = (path as NSString).lastPathComponent
+        let ok = await actions.run("恢复 \(name) 到 \(String(hash.prefix(8)))") {
+            let r = try await self.repository.restoreFile(path: path, from: hash)
+            guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
+            return r.stdoutText + r.stderr
+        }
+        if ok {
+            notice = Notice(level: .success,
+                            text: "已把 \(name) 恢复到 \(String(hash.prefix(8))) 的版本",
+                            detail: "已暂存，可在提交窗口确认。")
+        } else {
+            notice = Notice(level: .failure, text: "恢复文件失败", detail: actions.errorText)
+        }
+        return ok
+    }
+
+    /// 检出前的 dirty 判定
+    func isWorktreeDirty() async -> Bool {
+        guard let snapshot = try? await repository.status(includeIgnored: false) else { return true }
+        return !snapshot.entries.isEmpty
+    }
+
+    /// reset 后旧 selectedHash 可能已不可达，清理选择
+    private func clearStaleSelection() async {
+        guard let hash = selectedHash, !commits.contains(where: { $0.hash == hash }) else { return }
+        selectedHash = nil
+        changes = []
+        diff = .empty
+        selectedPath = nil
+        lastSelectedFile = nil
+        mergeState.bindAndKeep(.empty)
     }
 }
 
 struct LogView: View {
     @ObservedObject var session: LogSession
 
+    @State private var pendingReset: (CommitEntry, GitRepository.GitResetMode)?
+    @State private var pendingRevert: CommitEntry?
+    @State private var pendingCheckout: CheckoutRequest?
+    @State private var pendingRestore: (path: String, hash: String)?
+
     var body: some View {
         VStack(spacing: 0) {
             toolbar
             Divider()
+            if let notice = session.notice {
+                DialogNoticeBar(level: notice.level, text: notice.text, detail: notice.detail,
+                                onDismiss: { session.notice = nil })
+            }
+            if session.isComparing {
+                comparisonBanner
+            }
             HSplitView {
                 commitList
                     .frame(minWidth: 320, idealWidth: 400)
@@ -127,6 +351,148 @@ struct LogView: View {
         .frame(minWidth: 980, minHeight: 600)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { await session.reload() }
+        .alert("重置分支？", isPresented: Binding(
+            get: { pendingReset != nil },
+            set: { if !$0 { pendingReset = nil } }
+        ), presenting: pendingReset) { commit, mode in
+            Button("取消", role: .cancel) { pendingReset = nil }
+            Button("重置", role: .destructive) {
+                pendingReset = nil
+                Task { _ = await session.resetBranch(to: commit, mode: mode) }
+            }
+        } message: { commit, mode in
+            Text(mode == .hard
+                 ? "把当前分支重置到 \(commit.shortHash) 并永久丢弃所有未提交改动（含暂存区）。\n丢弃的改动内容无法通过引用日志找回。建议先备份到新分支。"
+                 : "把当前分支重置到 \(commit.shortHash)（\(mode.label)）。\n这一步可以用引用日志撤销，但工作区的改动可能丢失。")
+        }
+        .alert("反转此提交？", isPresented: Binding(
+            get: { pendingRevert != nil },
+            set: { if !$0 { pendingRevert = nil } }
+        ), presenting: pendingRevert) { commit in
+            Button("取消", role: .cancel) { pendingRevert = nil }
+            Button("反转", role: .destructive) {
+                pendingRevert = nil
+                Task { _ = await session.revertCommit(commit) }
+            }
+        } message: { commit in
+            Text("把 \(commit.shortHash)（\(commit.subject)）的反向改动应用到暂存区和工作区，不会自动提交。\n之后请在提交窗口确认。若有冲突会在日志窗口提示。")
+        }
+        .alert("检出此版本？", isPresented: Binding(
+            get: { pendingCheckout != nil },
+            set: { if !$0 { pendingCheckout = nil } }
+        ), presenting: pendingCheckout) { request in
+            Button("取消", role: .cancel) { pendingCheckout = nil }
+            Button("检出", role: .destructive) {
+                pendingCheckout = nil
+                Task { _ = await session.checkoutCommit(request.commit) }
+            }
+        } message: { request in
+            Text(request.isDirty
+                 ? "工作区有未提交改动。切换到 \(request.commit.shortHash)（分离 HEAD）会尝试携带改动，失败则拒绝切换。建议先提交或储藏。"
+                 : "将切换到 \(request.commit.shortHash) 的分离 HEAD。之后提交不会移动任何分支。")
+        }
+        .alert("恢复文件？", isPresented: Binding(
+            get: { pendingRestore != nil },
+            set: { if !$0 { pendingRestore = nil } }
+        ), presenting: pendingRestore) { target in
+            Button("取消", role: .cancel) { pendingRestore = nil }
+            Button("恢复", role: .destructive) {
+                pendingRestore = nil
+                Task { _ = await session.restoreFile(target.path, from: target.hash) }
+            }
+        } message: { target in
+            Text("「\(target.path)」将被覆盖为 \(String(target.hash.prefix(8))) 的版本（同时更新暂存区与工作区），\n当前对该文件的未提交改动会丢失。")
+        }
+    }
+
+    /// 检出前先查 dirty 状态，用于确认文案
+    private func requestCheckout(_ commit: CommitEntry) async {
+        let dirty = await session.isWorktreeDirty()
+        pendingCheckout = CheckoutRequest(commit: commit, isDirty: dirty)
+    }
+
+    /// 对比模式横幅：明确的模式标识 + 退出方式
+    private var comparisonBanner: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.left.arrow.right.circle.fill")
+                .foregroundStyle(Color.accentColor)
+                .font(.system(size: 11))
+            Text("对比模式")
+                .font(.system(size: 10.5, weight: .semibold))
+            if let range = session.comparisonRange {
+                Text("\(String(range.older.prefix(8))) ↔ \(String(range.newer.prefix(8)))")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            if !session.compareDiff.isEmpty {
+                Text("\(session.compareDiff.files.count) 个文件 · +\(session.compareDiff.totalAdded) −\(session.compareDiff.totalDeleted)")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Text("⌘ 点击其他提交可更换对比对象")
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+            Spacer()
+            Button {
+                Task { await session.exitComparison() }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "xmark.circle.fill")
+                    Text("退出对比")
+                }
+                .font(.system(size: 10))
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Color.accentColor.opacity(0.10))
+    }
+
+    /// 提交行右键菜单（对齐 TortoiseGit 日志右键）
+    @ViewBuilder
+    private func commitContextMenu(_ commit: CommitEntry) -> some View {
+        Button("复制提交号") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(commit.hash, forType: .string)
+        }
+        Button("复制提交信息") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(commit.subject, forType: .string)
+        }
+        Divider()
+        if session.isComparing {
+            // 对比态：点击的对象不是副选时可换副选 / 退出
+            if session.comparisonHash != commit.hash {
+                Button("切换对比对象") {
+                    Task { await session.toggleComparison(with: commit) }
+                }
+                .disabled(session.selectedHash == commit.hash)
+            }
+            Button("退出对比模式") {
+                Task { await session.exitComparison() }
+            }
+        } else {
+            Button("与所选版本对比") {
+                Task { await session.toggleComparison(with: commit) }
+            }
+            .disabled(session.selectedHash == commit.hash)
+        }
+        Divider()
+        ForEach(GitRepository.GitResetMode.allCases, id: \.self) { mode in
+            Button("重置分支到此版本（\(mode.label)）") {
+                pendingReset = (commit, mode)
+            }
+        }
+        Divider()
+        if !commit.isMerge {
+            Button("反转此提交（应用反向改动到工作区）") {
+                pendingRevert = commit
+            }
+        }
+        Button("检出此版本（分离 HEAD）") {
+            Task { await requestCheckout(commit) }
+        }
     }
 
     private var toolbar: some View {
@@ -188,10 +554,22 @@ struct LogView: View {
                 ForEach(session.visibleCommits) { commit in
                     CommitRow(commit: commit,
                               isSelected: session.selectedHash == commit.hash,
+                              isComparisonSelected: session.comparisonHash == commit.hash,
                               isMergeChild: commit.isMerge)
                         .contentShape(Rectangle())
+                        // 左键点击（含 ⌘）由 RowClickReporter 在 AppKit 层接管分流；
+                        // onTapGesture 仅作兜底（若 AppKit 层未接管，⌘ 点击会退化为普通选中）。
                         .onTapGesture {
                             Task { await session.select(commit: commit) }
+                        }
+                        .contextMenu {
+                            commitContextMenu(commit)
+                        }
+                        .overlay {
+                            RowClickReporter(
+                                onPlainClick: { Task { await session.select(commit: commit) } },
+                                onCmdClick: { Task { await session.toggleComparison(with: commit) } }
+                            )
                         }
                         .task {
                             await session.loadMoreIfNeeded(current: commit)
@@ -217,9 +595,9 @@ struct LogView: View {
             HSplitView {
                 changedFiles
                     .frame(minWidth: 200, idealWidth: 240)
-                DiffRenderedView(diff: session.diff,
-                                 showsFileHeaders: false,
-                                 emptyText: session.selectedPath == nil ? "选择文件查看补丁" : "没有可显示的差异")
+                EmbeddedMergeDiffView(state: session.mergeState,
+                                      emptyText: session.selectedPath == nil ? "选择文件查看补丁" : "没有可显示的差异",
+                                      onChange: { session.optionsChanged($0) })
                     .frame(minWidth: 280)
             }
         }
@@ -291,12 +669,23 @@ struct LogView: View {
     private var changedFiles: some View {
         VStack(spacing: 0) {
             HStack(spacing: 5) {
-                Text("变更文件")
+                Text(session.isComparing ? "对比变更" : "变更文件")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
-                Text("(\(session.changes.count))")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                if session.isComparing {
+                    if let range = session.comparisonRange {
+                        Text("\(String(range.older.prefix(8))) ↔ \(String(range.newer.prefix(8)))")
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                    }
+                    Text("(\(session.compareDiff.files.count))")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                } else {
+                    Text("(\(session.changes.count))")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
                 Spacer()
             }
             .padding(.horizontal, 10)
@@ -305,33 +694,117 @@ struct LogView: View {
 
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(session.changes) { change in
-                        HStack(spacing: 6) {
-                            Text(badgeLetter(change.change))
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(badgeColor(change.change))
-                                .frame(width: 12)
-                            Text((change.path as NSString).lastPathComponent)
-                                .font(.system(size: 11))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 4)
+                    if session.isComparing {
+                        ForEach(session.compareDiff.files) { file in
+                            comparedFileRow(file)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(session.selectedPath == change.path
-                                    ? Color.accentColor.opacity(0.16) : Color.clear)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if let hash = session.selectedHash {
-                                Task { await session.select(file: change, in: hash) }
-                            }
+                    } else {
+                        ForEach(session.changes) { change in
+                            changedFileRow(change)
                         }
-                        .help(change.path)
                     }
                 }
             }
             .background(Color(nsColor: .textBackgroundColor))
+        }
+    }
+
+    /// 单提交模式的文件行
+    private func changedFileRow(_ change: CommitFileChange) -> some View {
+        HStack(spacing: 6) {
+            Text(badgeLetter(change.change))
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(badgeColor(change.change))
+                .frame(width: 12)
+            Text((change.path as NSString).lastPathComponent)
+                .font(.system(size: 11))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(session.selectedPath == change.path
+                    ? Color.accentColor.opacity(0.16) : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let hash = session.selectedHash {
+                Task { await session.select(file: change, in: hash) }
+            }
+        }
+        .help(change.path)
+        .contextMenu {
+            if let hash = session.selectedHash {
+                Button("把此文件恢复到选中提交的版本") {
+                    pendingRestore = (change.path, hash)
+                }
+            }
+            Button("复制路径") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(change.path, forType: .string)
+            }
+        }
+    }
+
+    /// 对比模式的文件行：状态徽标 + 文件名 + +N/−N
+    private func comparedFileRow(_ file: FileDiff) -> some View {
+        HStack(spacing: 6) {
+            Text(badgeLetter(for: file))
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(badgeColor(for: file))
+                .frame(width: 12)
+            Text((file.displayPath as NSString).lastPathComponent)
+                .font(.system(size: 11))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+            if file.addedCount > 0 {
+                Text("+\(file.addedCount)")
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color(red: 0.11, green: 0.55, blue: 0.24))
+            }
+            if file.deletedCount > 0 {
+                Text("-\(file.deletedCount)")
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.19))
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(session.selectedPath == file.displayPath
+                    ? Color.accentColor.opacity(0.16) : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            session.selectComparedFile(file)
+        }
+        .help(file.displayPath)
+        .contextMenu {
+            if let range = session.comparisonRange {
+                Button("把此文件恢复到较早提交（\(String(range.older.prefix(8)))）的版本") {
+                    pendingRestore = (file.displayPath, range.older)
+                }
+            }
+            Button("复制路径") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(file.displayPath, forType: .string)
+            }
+        }
+    }
+
+    /// FileDiff → 状态字母（对比模式没有 --name-status，从 FileDiff 元信息派生）
+    private func badgeLetter(for file: FileDiff) -> String {
+        if file.isNew { return "A" }
+        if file.isDeleted { return "D" }
+        if file.isRename { return "R" }
+        return "M"
+    }
+
+    private func badgeColor(for file: FileDiff) -> Color {
+        switch badgeLetter(for: file) {
+        case "A": return Color(red: 0.11, green: 0.55, blue: 0.24)
+        case "D": return Color(red: 0.72, green: 0.16, blue: 0.19)
+        case "R": return Color(red: 0.16, green: 0.40, blue: 0.68)
+        default: return Color(red: 0.80, green: 0.48, blue: 0.10)
         }
     }
 
@@ -363,9 +836,15 @@ struct LogView: View {
     }
 }
 
+private struct CheckoutRequest {
+    let commit: CommitEntry
+    let isDirty: Bool
+}
+
 private struct CommitRow: View {
     let commit: CommitEntry
     let isSelected: Bool
+    var isComparisonSelected = false
     let isMergeChild: Bool
 
     var body: some View {
@@ -418,7 +897,13 @@ private struct CommitRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isSelected ? Color.accentColor.opacity(0.15) : Color.clear)
+        .background(rowBackground)
+    }
+
+    private var rowBackground: Color {
+        if isSelected { return Color.accentColor.opacity(0.15) }
+        if isComparisonSelected { return Color.orange.opacity(0.15) }
+        return .clear
     }
 
     private func refColor(_ ref: String) -> Color {

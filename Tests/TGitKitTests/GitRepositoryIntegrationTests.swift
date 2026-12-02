@@ -169,4 +169,212 @@ final class GitRepositoryIntegrationTests: XCTestCase {
         XCTAssertEqual(snapshot.behind, 0)
         XCTAssertNil(snapshot.upstream, "没有远端时不应该有 upstream")
     }
+
+    // MARK: - 差异选项（TortoiseGitMerge 式视图的数据源）
+
+    /// ignoreWhitespace：纯空白改动在 `-w` 下不再产生变更行
+    func testDiffIgnoreWhitespaceOption() async throws {
+        try write("alpha\nbeta\ngamma\n", to: "w.txt")
+        _ = try await repository.stage(paths: ["w.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "初始"))
+
+        try write("alpha\nbeta   \ngamma\n", to: "w.txt")
+
+        let strict = try await repository.diff(mode: .worktreeVsHead)
+        XCTAssertEqual(strict.totalDeleted, 1)
+
+        let relaxed = try await repository.diff(mode: .worktreeVsHead,
+                                                options: DiffOptions(ignoreWhitespace: true))
+        XCTAssertTrue(relaxed.isEmpty, "-w 下纯空白改动不应产生差异")
+    }
+
+    /// 输出必须保持 --no-color，不能混进 ANSI 转义序列
+    func testDiffOutputHasNoANSIColor() async throws {
+        try write("one\n", to: "c.txt")
+        _ = try await repository.stage(paths: ["c.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "初始"))
+        try write("two\n", to: "c.txt")
+
+        let diff = try await repository.diff(mode: .worktreeVsHead,
+                                             options: DiffOptions(ignoreWhitespace: true))
+        XCTAssertFalse(diff.rawText.contains("\u{1b}["),
+                       "diff 输出不应包含 ANSI 颜色转义：\(diff.rawText.prefix(200))")
+    }
+
+    /// diffForUntracked 带选项
+    func testDiffForUntrackedWithOptions() async throws {
+        try write("hello world\n", to: "untracked.txt")
+        let diff = try await repository.diffForUntracked(path: "untracked.txt",
+                                                         options: DiffOptions(ignoreWhitespace: true))
+        XCTAssertEqual(diff.files.count, 1)
+        XCTAssertTrue(diff.files[0].isNew)
+    }
+
+    /// stashDiff：结构应与 diff(.commit) 一致，且能透传选项
+    func testStashDiffStructureAndOptions() async throws {
+        try write("s1\n", to: "st.txt")
+        _ = try await repository.stage(paths: ["st.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "初始"))
+        try write("s2\n", to: "st.txt")
+        _ = try await repository.stage(paths: ["st.txt"])
+        _ = try await repository.stashPush(message: "储藏测试")
+
+        let stashDiff = try await repository.stashDiff(index: 0)
+        XCTAssertEqual(stashDiff.files.count, 1)
+        XCTAssertEqual(stashDiff.files[0].newPath, "st.txt")
+        XCTAssertEqual(stashDiff.totalAdded, 1)
+        XCTAssertEqual(stashDiff.totalDeleted, 1)
+
+        // 透传 -w：空白改动被忽略
+        let relaxed = try await repository.stashDiff(index: 0,
+                                                     options: DiffOptions(ignoreWhitespace: true))
+        XCTAssertEqual(relaxed.files.count, 1, "真实内容改动不应被 -w 吞掉")
+    }
+
+    // MARK: - 日志窗口操作（对齐 TortoiseGit）
+
+    /// 三种重置模式：hard 丢弃全部、soft 进暂存区、mixed 进工作区
+    func testResetModes() async throws {
+        try write("v1\n", to: "r.txt")
+        _ = try await repository.stage(paths: ["r.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c1"))
+        try write("v2\n", to: "r.txt")
+        _ = try await repository.stage(paths: ["r.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c2"))
+
+        let commits = try await repository.log(limit: 10).commits
+        let c1 = commits.last!.hash
+
+        // hard：分支回到 c1，工作区干净，文件回到 v1
+        _ = try await repository.reset(reference: c1, mode: .hard)
+        var page = try await repository.log(limit: 10)
+        XCTAssertEqual(page.commits.count, 1)
+        var snapshot = try await repository.status(includeIgnored: false)
+        XCTAssertTrue(snapshot.entries.isEmpty)
+        var content = try String(contentsOf: tempRoot.appendingPathComponent("r.txt"), encoding: .utf8)
+        XCTAssertEqual(content, "v1\n")
+
+        // soft：回到 c1 后重新提交，再 soft 重置 → 改动进暂存区
+        try write("v2\n", to: "r.txt")
+        _ = try await repository.stage(paths: ["r.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c2 again"))
+        _ = try await repository.reset(reference: c1, mode: .soft)
+        page = try await repository.log(limit: 10)
+        XCTAssertEqual(page.commits.count, 1)
+        snapshot = try await repository.status(includeIgnored: false)
+        let softEntry = try XCTUnwrap(snapshot.entries.first)
+        XCTAssertTrue(softEntry.hasIndexChange, "soft 重置后改动应在暂存区")
+        XCTAssertFalse(softEntry.hasWorktreeChange)
+        content = try String(contentsOf: tempRoot.appendingPathComponent("r.txt"), encoding: .utf8)
+        XCTAssertEqual(content, "v2\n")
+
+        // mixed：改动只在工作区
+        _ = try await repository.reset(reference: c1, mode: .mixed)
+        snapshot = try await repository.status(includeIgnored: false)
+        let mixedEntry = try XCTUnwrap(snapshot.entries.first)
+        XCTAssertTrue(mixedEntry.hasWorktreeChange)
+        XCTAssertFalse(mixedEntry.hasIndexChange, "mixed 重置后暂存区应与 HEAD 一致")
+    }
+
+    /// revert --no-commit：HEAD 不动，反向改动进暂存区
+    func testRevertCommitNoCommit() async throws {
+        try write("a\n", to: "v.txt")
+        _ = try await repository.stage(paths: ["v.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c1"))
+        try write("a\nb\n", to: "v.txt")
+        _ = try await repository.stage(paths: ["v.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c2"))
+
+        let commits = try await repository.log(limit: 10).commits
+        let c2 = commits[0].hash
+
+        let result = try await repository.revertCommitNoCommit(hash: c2)
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+
+        // HEAD 未动
+        let page = try await repository.log(limit: 10)
+        XCTAssertEqual(page.commits.count, 2)
+
+        // 反向改动已在暂存区：b 行被删除
+        let snapshot = try await repository.status(includeIgnored: false)
+        let entry = try XCTUnwrap(snapshot.entries.first)
+        XCTAssertTrue(entry.hasIndexChange)
+        let diff = try await repository.diff(mode: .indexVsHead)
+        XCTAssertEqual(diff.totalDeleted, 1)
+        XCTAssertTrue(diff.rawText.contains("-b"))
+    }
+
+    /// revert 制造冲突：exitCode 非 0 且 unmergedPaths 能列出冲突文件
+    func testRevertConflictDetection() async throws {
+        try write("1\n", to: "c.txt")
+        _ = try await repository.stage(paths: ["c.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c1"))
+        try write("2\n", to: "c.txt")
+        _ = try await repository.stage(paths: ["c.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c2"))
+        try write("3\n", to: "c.txt")
+        _ = try await repository.stage(paths: ["c.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c3"))
+
+        let commits = try await repository.log(limit: 10).commits
+        let c2 = commits.first(where: { $0.subject == "c2" })!.hash
+
+        // 当前内容是 3，revert c2（2→1）无法套用 → 冲突
+        let result = try await repository.revertCommitNoCommit(hash: c2)
+        XCTAssertNotEqual(result.exitCode, 0)
+        let conflicts = await repository.unmergedPaths()
+        XCTAssertEqual(conflicts, ["c.txt"])
+
+        // 清理冲突状态，避免影响临时目录删除
+        _ = try await repository.runRawGit(["revert", "--abort"])
+    }
+
+    /// restoreFile：文件内容回到旧版本，且改动同时进入暂存区
+    func testRestoreFileFromCommit() async throws {
+        try write("v1\n", to: "f.txt")
+        _ = try await repository.stage(paths: ["f.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c1"))
+        try write("v2\n", to: "f.txt")
+        _ = try await repository.stage(paths: ["f.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c2"))
+        try write("v3 未提交\n", to: "f.txt")
+
+        let commits = try await repository.log(limit: 10).commits
+        let c1 = commits.last!.hash
+
+        let result = try await repository.restoreFile(path: "f.txt", from: c1)
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+
+        let content = try String(contentsOf: tempRoot.appendingPathComponent("f.txt"), encoding: .utf8)
+        XCTAssertEqual(content, "v1\n")
+        let snapshot = try await repository.status(includeIgnored: false)
+        let entry = try XCTUnwrap(snapshot.entries.first)
+        XCTAssertTrue(entry.hasIndexChange, "checkout -- 应同时更新暂存区")
+    }
+
+    /// 两提交对比：方向语义 older→newer，反向对比增删互换
+    func testRangeDiff() async throws {
+        try write("keep\nold\n", to: "g.txt")
+        _ = try await repository.stage(paths: ["g.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c1"))
+        try write("keep\nnew\n", to: "g.txt")
+        _ = try await repository.stage(paths: ["g.txt"])
+        _ = try await repository.commit(GitRepository.CommitOptions(message: "c2"))
+
+        let commits = try await repository.log(limit: 10).commits
+        let c1 = commits.last!.hash
+        let c2 = commits[0].hash
+
+        let forward = try await repository.diff(mode: .range(c1, c2))
+        XCTAssertEqual(forward.files.count, 1)
+        XCTAssertEqual(forward.totalAdded, 1)
+        XCTAssertEqual(forward.totalDeleted, 1)
+        XCTAssertTrue(forward.rawText.contains("+new"))
+        XCTAssertTrue(forward.rawText.contains("-old"))
+
+        // 反向对比：+/- 互换
+        let backward = try await repository.diff(mode: .range(c2, c1))
+        XCTAssertTrue(backward.rawText.contains("+old"))
+        XCTAssertTrue(backward.rawText.contains("-new"))
+    }
 }

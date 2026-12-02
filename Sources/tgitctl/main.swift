@@ -267,7 +267,7 @@ func describeDiff(_ path: String, mode: String) -> String {
     }
 
     let outcome: Result<UnifiedDiff, Error> = runBlocking {
-        do { return .success(try await repo.diff(mode: diffMode)) }
+        do { return .success(try await repo.diff(mode: diffMode, options: .default)) }
         catch { return .failure(error) }
     }
 

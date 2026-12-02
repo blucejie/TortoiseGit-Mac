@@ -387,10 +387,16 @@ extension GitRepository {
     }
 
     /// 查看某条储藏的差异内容。
-    public func stashDiff(index: Int) async throws -> UnifiedDiff {
+    ///
+    /// `git stash show` 接受 `[<diff-options>]`，`-w` 等可直接透传；
+    /// 补上 `--find-renames -U3` 让输出结构与 `diff(.commit)` 完全一致，
+    /// 复用同一套解析与双栏配对管线。
+    public func stashDiff(index: Int, options: DiffOptions = .default) async throws -> UnifiedDiff {
         let result = try await executor.run(
             ["--no-optional-locks", "-c", "core.quotepath=false", "stash", "show", "-p",
-             "--no-color", "stash@{\(index)}"],
+             "--no-color", "-U3", "--find-renames"]
+            + options.gitArguments
+            + ["stash@{\(index)}"],
             in: root, timeout: 60)
         guard result.exitCode == 0 else {
             throw GitError.nonZeroExit(result.exitCode, result.stderr)

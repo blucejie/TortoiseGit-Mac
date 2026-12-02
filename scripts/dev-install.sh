@@ -41,10 +41,17 @@ ditto "${APP_SRC}" "${APP_DST}"
 echo "    已安装"
 
 # 同一个 bundle id 有两份时，右键菜单唤起哪一份是不确定的，必须只留一份。
+# ~/Applications 里的旧副本自动删除（纯构建产物，留着必然引发 deep-link 解析歧义）；
+# /Applications 里的另一份（可能是 dmg 手动装的）只警告，由用户决定。
 for other in "/Applications/TortoiseGitMac.app" "${HOME}/Applications/TortoiseGitMac.app"; do
   if [[ "${other}" != "${APP_DST}" && -d "${other}" ]]; then
-    echo "    !! 发现另一份安装：${other}"
-    echo "       两份同 bundle id 的 App 会让 tortoisegit:// 唤起哪一份变得不确定，建议删掉它。"
+    if [[ "${other}" == "${HOME}/Applications/"* ]]; then
+      rm -rf "${other}"
+      echo "    已删除旧副本：${other}（避免 LaunchServices 解析歧义）"
+    else
+      echo "    !! 发现另一份安装：${other}"
+      echo "       两份同 bundle id 的 App 会让 tortoisegit:// 唤起哪一份变得不确定，建议删掉它。"
+    fi
   fi
 done
 

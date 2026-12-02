@@ -15,6 +15,7 @@ final class ReflogSession: ObservableObject {
     @Published private(set) var detail: UnifiedDiff = .empty
     @Published private(set) var detailLoading = false
     @Published var filter = ""
+    let mergeState = DiffMergeState()
 
     private let actions = ActionSession()
 
@@ -51,9 +52,23 @@ final class ReflogSession: ObservableObject {
         detail = .empty
         Task { [weak self] in
             guard let self else { return }
-            let diff = try? await self.repository.diff(mode: .commit(entry.hash))
+            let diff = try? await self.repository.diff(mode: .commit(entry.hash),
+                                                       options: self.mergeState.options)
             self.detail = diff ?? .empty
+            self.mergeState.bindAndKeep(diff ?? .empty)
             self.detailLoading = false
+        }
+    }
+
+    /// 工具栏选项变化：git 参数变了就重新加载当前记录，否则只重算词级高亮。
+    func optionsChanged(_ options: DiffOptions) {
+        guard let entry = selected else { return }
+        Task {
+            detailLoading = true
+            let diff = try? await repository.diff(mode: .commit(entry.hash), options: options)
+            detail = diff ?? .empty
+            mergeState.bindAndKeep(diff ?? .empty)
+            detailLoading = false
         }
     }
 
@@ -221,8 +236,9 @@ struct ReflogView: View {
                 ProgressView().controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                DiffRenderedView(diff: session.detail,
-                                 emptyText: session.selected == nil ? "选择左侧的记录" : "该记录没有差异内容")
+                MultiFileMergeDiffView(state: session.mergeState,
+                                       emptyText: session.selected == nil ? "选择左侧的记录" : "该记录没有差异内容",
+                                       onChange: { session.optionsChanged($0) })
             }
         }
     }

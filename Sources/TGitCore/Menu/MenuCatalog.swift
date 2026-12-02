@@ -54,7 +54,7 @@ public enum MenuCatalog {
         MenuGroup(title: "查看", entries: [
             MenuEntry(.log, "显示日志"),
             MenuEntry(.diffPrevious, "与上一版本比较", scope: .singleSelectionOnly),
-            MenuEntry(.unified, "显示为统一差异", scope: .singleSelectionOnly),
+            MenuEntry(.unified, "显示原始补丁（统一格式）", scope: .singleSelectionOnly),
             MenuEntry(.blame, "Blame（逐行归属）", scope: .singleSelectionOnly),
             MenuEntry(.revisionGraph, "版本图"),
             MenuEntry(.repoBrowser, "仓库浏览器"),

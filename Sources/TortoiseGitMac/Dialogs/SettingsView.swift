@@ -165,6 +165,7 @@ struct SettingsView: View {
     enum Tab: String, CaseIterable, Identifiable {
         case identity = "身份"
         case repos = "仓库"
+        case diff = "差异"
         case extensionState = "Finder 扩展"
         case diagnostics = "诊断"
         case about = "关于"
@@ -173,6 +174,7 @@ struct SettingsView: View {
             switch self {
             case .identity: return "person.crop.circle"
             case .repos: return "folder"
+            case .diff: return "rectangle.split.2x1"
             case .extensionState: return "puzzlepiece.extension"
             case .diagnostics: return "stethoscope"
             case .about: return "info.circle"
@@ -235,9 +237,56 @@ struct SettingsView: View {
         switch tab {
         case .identity: identityPane
         case .repos: reposPane
+        case .diff: diffPane
         case .extensionState: extensionPane
         case .diagnostics: diagnosticsPane
         case .about: aboutPane
+        }
+    }
+
+    // MARK: - 差异
+
+    @State private var diffOptions = DiffPreferences.load()
+
+    private func diffOption(_ keyPath: WritableKeyPath<DiffOptions, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { diffOptions[keyPath: keyPath] },
+            set: {
+                diffOptions[keyPath: keyPath] = $0
+                DiffPreferences.save(diffOptions)
+            }
+        )
+    }
+
+    private var diffPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("差异视图")
+                    .font(.system(size: 13, weight: .semibold))
+                Text("差异窗口默认使用 TortoiseGitMerge 式双栏对照视图。以下选项对所有差异视图（差异窗口、提交预览、日志、版本图、储藏预览）通用，改动立即生效。")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("忽略空白更改", isOn: diffOption(\.ignoreWhitespace))
+                    Toggle("忽略行尾更改（CRLF / LF）", isOn: diffOption(\.ignoreCRAtEOL))
+                    Toggle("忽略大小写更改", isOn: diffOption(\.ignoreCase))
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("说明")
+                        .font(.system(size: 12, weight: .medium))
+                    Text("「忽略空白」与「忽略行尾」交给 git 处理，影响变更行的判定；「忽略大小写」只影响行内高亮的对比，不改变变更行。右键菜单「显示原始补丁（统一格式）」始终用单列统一格式渲染。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

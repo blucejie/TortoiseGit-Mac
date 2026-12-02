@@ -17,6 +17,7 @@ final class GraphSession: ObservableObject {
     @Published var filter = ""
     @Published private(set) var hasMore = false
     @Published private(set) var selectedFiles: [CommitFileChange] = []
+    let mergeState = DiffMergeState()
 
     private var loadTask: Task<Void, Never>?
 
@@ -63,13 +64,27 @@ final class GraphSession: ObservableObject {
         loadTask?.cancel()
         loadTask = Task { [weak self] in
             guard let self else { return }
-            async let diff = try? self.repository.diff(mode: .commit(commit.hash))
+            async let diff = try? self.repository.diff(mode: .commit(commit.hash),
+                                                       options: self.mergeState.options)
             async let files = try? self.repository.files(inCommit: commit.hash)
             let (d, f) = await (diff, files)
             guard !Task.isCancelled else { return }
             self.detail = d ?? .empty
+            self.mergeState.bindAndKeep(d ?? .empty)
             self.selectedFiles = f ?? []
             self.detailLoading = false
+        }
+    }
+
+    /// 工具栏选项变化：git 参数变了就重新加载当前提交，否则只重算词级高亮。
+    func optionsChanged(_ options: DiffOptions) {
+        guard let commit = selected else { return }
+        Task {
+            detailLoading = true
+            let diff = try? await repository.diff(mode: .commit(commit.hash), options: options)
+            detail = diff ?? .empty
+            mergeState.bindAndKeep(diff ?? .empty)
+            detailLoading = false
         }
     }
 
@@ -271,8 +286,9 @@ struct GraphView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                DiffRenderedView(diff: session.detail,
-                                 emptyText: session.selected == nil ? "选择左侧的提交" : "该提交没有可显示的差异")
+                MultiFileMergeDiffView(state: session.mergeState,
+                                       emptyText: session.selected == nil ? "选择左侧的提交" : "该提交没有可显示的差异",
+                                       onChange: { session.optionsChanged($0) })
             }
         }
     }

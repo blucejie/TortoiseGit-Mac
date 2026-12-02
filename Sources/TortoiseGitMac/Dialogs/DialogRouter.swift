@@ -110,9 +110,12 @@ final class DialogRouter {
             size = NSSize(width: 860, height: 620)
 
         case .diff, .diffPrevious, .unified:
-            let session = DiffSession(root: root, repository: repository, relativePaths: relative)
+            // 「与上一版本比较」走 TortoiseGitMerge 式双栏视图；
+            // 「显示原始补丁（统一格式）」保留旧的单列渲染。
+            let session = DiffSession(root: root, repository: repository, relativePaths: relative,
+                                      style: verb == .unified ? .rawPatch : .merge)
             content = AnyView(DiffWindowView(session: session))
-            size = NSSize(width: 820, height: 580)
+            size = NSSize(width: 880, height: 600)
 
         case .blame:
             let target = relative.first ?? ""

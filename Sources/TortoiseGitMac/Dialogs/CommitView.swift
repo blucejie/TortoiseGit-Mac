@@ -237,31 +237,31 @@ struct CommitView: View {
     // MARK: - 预览
 
     private var previewPane: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "doc.text.magnifyingglass")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                Text(session.previewTitle.isEmpty ? "差异预览" : session.previewTitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                if !session.preview.files.isEmpty {
-                    Text("+\(session.preview.totalAdded) −\(session.preview.totalDeleted)")
-                        .font(.system(size: 10, design: .monospaced))
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.system(size: 10))
                         .foregroundStyle(.secondary)
+                    Text(session.previewTitle.isEmpty ? "差异预览" : session.previewTitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    if !session.preview.files.isEmpty {
+                        Text("+\(session.preview.totalAdded) −\(session.preview.totalDeleted)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+
+                Divider()
+
+                EmbeddedMergeDiffView(state: session.mergeState,
+                                      emptyText: session.previewTitle.isEmpty ? "选择左侧文件查看差异" : "该文件没有逐行差异",
+                                      onChange: { session.optionsChanged($0) })
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-
-            Divider()
-
-            DiffRenderedView(diff: session.preview,
-                             showsFileHeaders: false,
-                             emptyText: session.previewTitle.isEmpty ? "选择左侧文件查看差异" : "该文件没有逐行差异")
-        }
     }
 
     // MARK: - 底部操作条

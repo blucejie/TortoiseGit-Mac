@@ -166,8 +166,13 @@ final class RepoSession: ObservableObject {
 
     // MARK: - 预览
 
+    let mergeState = DiffMergeState()
+    private var lastSelectedEntry: StatusEntry?
+    private var lastGitArguments: [String] = []
+
     func select(entry: StatusEntry) async {
         selection = [entry.absolutePath]
+        lastSelectedEntry = entry
         previewTask?.cancel()
         previewTitle = entry.path
         preview = .empty
@@ -178,28 +183,44 @@ final class RepoSession: ObservableObject {
                 let diff: UnifiedDiff
                 switch entry.kind {
                 case .untracked:
-                    diff = try await repository.diffForUntracked(path: entry.path)
+                    diff = try await repository.diffForUntracked(path: entry.path,
+                                                                 options: mergeState.options)
                 case .ignored:
                     diff = .empty
                 case .tracked:
                     // 已暂存且工作区无改动 → 看暂存区；否则看工作区 vs HEAD
                     if entry.hasIndexChange && !entry.hasWorktreeChange {
-                        diff = try await repository.diff(mode: .indexVsHead, path: entry.path)
+                        diff = try await repository.diff(mode: .indexVsHead, path: entry.path,
+                                                         options: mergeState.options)
                     } else {
-                        diff = try await repository.diff(mode: .worktreeVsHead, path: entry.path)
+                        diff = try await repository.diff(mode: .worktreeVsHead, path: entry.path,
+                                                         options: mergeState.options)
                     }
                 case .unmerged:
-                    diff = try await repository.diff(mode: .worktreeVsHead, path: entry.path)
+                    diff = try await repository.diff(mode: .worktreeVsHead, path: entry.path,
+                                                     options: mergeState.options)
                 }
                 guard !Task.isCancelled else { return }
                 preview = diff
+                mergeState.bindAndKeep(diff)
+                lastGitArguments = mergeState.options.gitArguments
             } catch {
                 guard !Task.isCancelled else { return }
                 preview = .empty
+                mergeState.bindAndKeep(.empty)
                 notify(.failure, "读取差异失败", String(describing: error))
             }
         }
         previewTask = task
+    }
+
+    /// 工具栏选项变化：git 参数变了就重新加载当前条目，否则只重算词级高亮。
+    func optionsChanged(_ options: DiffOptions) {
+        if options.gitArguments != lastGitArguments, let entry = lastSelectedEntry {
+            Task { await select(entry: entry) }
+        } else {
+            mergeState.rebindInline()
+        }
     }
 
     func clearPreview() {

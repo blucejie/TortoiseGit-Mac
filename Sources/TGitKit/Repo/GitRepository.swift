@@ -219,11 +219,14 @@ public actor GitRepository {
         case commit(String)
         /// 特定提交里的特定文件
         case commitFile(String, String)
+        /// 两个提交之间的对比（older → newer 方向，语义为「这段时间引入了什么」）
+        case range(String, String)
     }
 
-    public func diff(mode: DiffMode, path: String? = nil) async throws -> UnifiedDiff {
+    public func diff(mode: DiffMode, path: String? = nil, options: DiffOptions = .default) async throws -> UnifiedDiff {
         var args = ["--no-optional-locks", "-c", "core.quotepath=false", "diff",
                     "--no-color", "--no-ext-diff", "-U3", "--find-renames"]
+        args += options.gitArguments
 
         var acceptsPathArgument = true
         switch mode {
@@ -237,12 +240,17 @@ public actor GitRepository {
             args = ["--no-optional-locks", "-c", "core.quotepath=false", "show",
                     "--no-color", "--no-ext-diff", "--format=", "-U3",
                     "--find-renames", hash]
+            args += options.gitArguments
         case .commitFile(let hash, let file):
             args = ["--no-optional-locks", "-c", "core.quotepath=false", "show",
                     "--no-color", "--no-ext-diff", "--format=", "-U3",
                     "--find-renames", hash, "--", file]
+            args += options.gitArguments
             // 路径已经在模式里给过了，不能再追加
             acceptsPathArgument = false
+        case .range(let older, let newer):
+            // 走 diff（固定参数前缀已拼好），方向语义：older → newer
+            args += [older, newer]
         }
 
         if let path, acceptsPathArgument { args += ["--", path] }
@@ -255,11 +263,13 @@ public actor GitRepository {
     }
 
     /// 未跟踪文件没有 `git diff` 结果，用 `--no-index` 对着 /dev/null 造一份。
-    public func diffForUntracked(path: String) async throws -> UnifiedDiff {
+    public func diffForUntracked(path: String, options: DiffOptions = .default) async throws -> UnifiedDiff {
         let absolute = root.appendingPathComponent(path).path
         let result = try await executor.run(
             ["--no-optional-locks", "-c", "core.quotepath=false", "diff",
-             "--no-color", "--no-ext-diff", "--no-index", "-U3", "--", "/dev/null", absolute],
+             "--no-color", "--no-ext-diff", "--no-index", "-U3"]
+            + options.gitArguments
+            + ["--", "/dev/null", absolute],
             in: root, timeout: 60)
         // --no-index 有差异时返回 1，不算错误
         guard result.exitCode == 0 || result.exitCode == 1 else {
@@ -313,6 +323,48 @@ public actor GitRepository {
     /// 撤销上一次提交但保留改动（TortoiseGit 的「撤销提交」）
     public func undoLastCommit() async throws -> GitResult {
         try await executor.run(["reset", "--soft", "HEAD~1"], in: root, timeout: 60)
+    }
+
+    /// 重置模式。与 TortoiseGit「重置当前分支到此版本」的三档一致。
+    public enum GitResetMode: String, Sendable, CaseIterable {
+        case soft
+        case mixed
+        case hard
+        /// UI 文案（与 ReflogSession.ResetMode.label 保持一致）
+        public var label: String {
+            switch self {
+            case .soft: return "保留改动在暂存区"
+            case .mixed: return "保留改动在工作区"
+            case .hard: return "丢弃全部改动"
+            }
+        }
+    }
+
+    /// 把当前分支重置到某个提交（对齐 TortoiseGit "Reset to this revision"）。
+    public func reset(reference: String, mode: GitResetMode) async throws -> GitResult {
+        try await executor.run(["reset", "--\(mode.rawValue)", reference], in: root, timeout: 120)
+    }
+
+    /// 反转一个提交：`git revert --no-commit`，把反向改动应用到暂存区+工作区，不自动提交。
+    /// 对齐 TortoiseGit「Revert changes by this commit」——用户确认后再提交。
+    /// 合并提交会歧义（需要 mainline 父选择），调用方应先排除 isMerge。
+    public func revertCommitNoCommit(hash: String) async throws -> GitResult {
+        try await executor.run(["revert", "--no-commit", hash], in: root, timeout: 300)
+    }
+
+    /// 列出当前未合并（冲突）的路径。
+    public func unmergedPaths() async -> [String] {
+        guard let result = try? await executor.run(
+            ["--no-optional-locks", "-c", "core.quotepath=false", "diff",
+             "--name-only", "--diff-filter=U"], in: root, timeout: 30) else { return [] }
+        guard result.exitCode == 0 else { return [] }
+        return result.stdoutText.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+    }
+
+    /// 把单个文件恢复到某个提交的版本（同时更新暂存区与工作区）。
+    /// 对齐 TortoiseGit「Restore to this revision」：恢复后即以"已暂存的修改"呈现。
+    public func restoreFile(path: String, from hash: String) async throws -> GitResult {
+        try await executor.run(["checkout", hash, "--", path], in: root, timeout: 120)
     }
 
     // MARK: - 同步
