@@ -58,7 +58,13 @@ final class CmdClickMonitor {
                   .contains(.command)
         else { return event }
 
-        let point = event.locationInWindow
+        // 坐标转换：locationInWindow 是 AppKit 的「左下角原点、y 向上」；
+        // SwiftUI 的 .global 帧是「左上角原点（内容区）、y 向下」。必须换算，
+        // 否则 contains 永远不命中（此前 ⌘ 点击失效即此原因）。
+        guard let contentView = attachedWindow?.contentView else { return event }
+        let inContent = contentView.convert(event.locationInWindow, from: nil)
+        let point = CGPoint(x: inContent.x,
+                            y: contentView.bounds.height - inContent.y)
         for (hash, frame) in frames where frame.contains(point) {
             clickLog.info("CmdClickMonitor hit row \(hash.prefix(8), privacy: .public)")
             onCmdClick?(hash)
