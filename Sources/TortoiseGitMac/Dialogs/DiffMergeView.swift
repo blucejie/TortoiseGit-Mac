@@ -422,7 +422,7 @@ struct EmbeddedMergeDiffView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                DiffToolbarView(state: state, onChange: onChange)
+                DiffToolbarView(state: state, onChange: onChange, isCompact: true)
                 Spacer()
             }
             .padding(.horizontal, 10)
@@ -446,7 +446,7 @@ struct MultiFileMergeDiffView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                DiffToolbarView(state: state, onChange: onChange)
+                DiffToolbarView(state: state, onChange: onChange, isCompact: true)
                 Spacer()
             }
             .padding(.horizontal, 10)

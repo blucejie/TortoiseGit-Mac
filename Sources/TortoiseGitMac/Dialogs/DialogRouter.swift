@@ -150,7 +150,7 @@ final class DialogRouter {
                                           style: verb == .unified ? .rawPatch : .merge,
                                           target: target)
                 content = AnyView(DiffWindowView(session: session))
-                size = NSSize(width: 880, height: 600)
+                size = NSSize(width: 960, height: 620)
                 refreshHandlers[key] = { [weak session] in
                     guard let session else { return }
                     Task { @MainActor in await session.refreshIfClean() }

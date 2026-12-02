@@ -9,6 +9,9 @@ struct DiffToolbarView: View {
     var onChange: (DiffOptions) -> Void
     /// 编辑控件。只有可写工作树的独立差异窗口传值，只读宿主传 nil（外观与以前完全一致）。
     var editing: EditingControls? = nil
+    /// 紧凑模式：嵌在别的窗口里（日志/版本图的预览面板）时宽度只有 300 多点，
+    /// 五个带文字的复选框放不下会被压成两行或挤没，改成收进一个「选项」菜单。
+    var isCompact = false
 
     /// 编辑相关的控件状态与动作。
     ///
@@ -51,21 +54,33 @@ struct DiffToolbarView: View {
             Divider()
                 .frame(height: 14)
 
-            Toggle("空白", isOn: option(\.ignoreWhitespace))
-                .help("忽略空白更改（git -w）")
-            Toggle("行尾", isOn: option(\.ignoreCRAtEOL))
-                .help("忽略行尾更改（CRLF/LF）")
-            Toggle("大小写", isOn: option(\.ignoreCase))
-                .help("忽略大小写更改")
+            if isCompact {
+                Menu {
+                    Toggle("忽略空白更改", isOn: option(\.ignoreWhitespace))
+                    Toggle("忽略行尾更改", isOn: option(\.ignoreCRAtEOL))
+                    Toggle("忽略大小写更改", isOn: option(\.ignoreCase))
+                    Divider()
+                    Toggle("长行在栏内换行", isOn: wrapBinding)
+                } label: {
+                    Label("选项", systemImage: "slider.horizontal.3")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("差异选项：忽略空白 / 行尾 / 大小写，以及长行是否换行")
+            } else {
+                Toggle("空白", isOn: option(\.ignoreWhitespace))
+                    .help("忽略空白更改（git -w）")
+                Toggle("行尾", isOn: option(\.ignoreCRAtEOL))
+                    .help("忽略行尾更改（CRLF/LF）")
+                Toggle("大小写", isOn: option(\.ignoreCase))
+                    .help("忽略大小写更改")
 
-            Divider()
-                .frame(height: 14)
+                Divider()
+                    .frame(height: 14)
 
-            Toggle("换行", isOn: Binding(
-                get: { state.wrapLines },
-                set: { state.setWrap($0) }
-            ))
-            .help("长行在栏内换行（开启）／不折断、用每栏底部横向滚动条查看（关闭）")
+                Toggle("换行", isOn: wrapBinding)
+                    .help("长行在栏内换行（开启）／不折断、用每栏底部横向滚动条查看（关闭）")
+            }
 
             if let editing {
                 Divider()
@@ -99,8 +114,13 @@ struct DiffToolbarView: View {
         .controlSize(.small)
         .toggleStyle(.checkbox)
         .font(.system(size: 10.5))
-        // 窗口变窄时先让左侧文件标题截断，别把复选框的文字标签挤没
-        .fixedSize()
+        // 窗口变窄时优先保住工具栏（复选框的文字标签是可压缩的 Text，被挤就变空方块），
+        // 让左侧文件标题先去截断。
+        .layoutPriority(1)
+    }
+
+    private var wrapBinding: Binding<Bool> {
+        Binding(get: { state.wrapLines }, set: { state.setWrap($0) })
     }
 
     private func option(_ keyPath: WritableKeyPath<DiffOptions, Bool>) -> Binding<Bool> {
