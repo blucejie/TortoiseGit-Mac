@@ -24,33 +24,78 @@ struct DiffMergeView: View {
     private var content: some View {
         GeometryReader { geo in
             let paneWidth = max(320, (geo.size.width - 1) / 2)
-            ScrollViewReader { proxy in
-                ScrollView([.vertical, .horizontal]) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(state.currentFile?.rows ?? []) { row in
-                            MergeRowView(row: row,
-                                         paneWidth: paneWidth,
-                                         isCurrent: row.changeGroup != nil
-                                            && row.changeGroup == state.currentGroup)
-                                .id(row.id)
+            // 正文可视宽度：栏宽减去行号列（横向滚动上限按它算）
+            let textViewport = max(paneWidth - MergeRowView.lineNumberWidth, 1)
+            VStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView([.vertical, .horizontal]) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(state.currentFile?.rows ?? []) { row in
+                                MergeRowView(row: row,
+                                             paneWidth: paneWidth,
+                                             wrapLines: state.wrapLines,
+                                             leftOffset: state.leftScroll,
+                                             rightOffset: state.rightScroll,
+                                             isCurrent: row.changeGroup != nil
+                                                && row.changeGroup == state.currentGroup)
+                                    .id(row.id)
+                            }
                         }
+                        .frame(minWidth: geo.size.width, alignment: .leading)
+                        .padding(.bottom, 8)
                     }
-                    .frame(minWidth: geo.size.width, alignment: .leading)
-                    .padding(.bottom, 8)
-                }
-                .onChange(of: state.currentGroup) { _, group in
-                    scrollToCurrentGroup(group, proxy: proxy)
-                }
-                .onChange(of: state.selectedFileID) { _, _ in
-                    // 切换文件后跳回顶部并定位到该文件第一个差异块
-                    if let group = state.currentFile?.firstChangeGroup {
-                        state.currentGroup = group
+                    .background(DiffScrollWheelMonitor { isLeft, delta in
+                        scroll(isLeft: isLeft, by: delta, textViewport: textViewport)
+                    })
+                    .onChange(of: state.currentGroup) { _, group in
                         scrollToCurrentGroup(group, proxy: proxy)
                     }
+                    .onChange(of: state.selectedFileID) { _, _ in
+                        // 切换文件后跳回顶部并定位到该文件第一个差异块
+                        if let group = state.currentFile?.firstChangeGroup {
+                            state.currentGroup = group
+                            scrollToCurrentGroup(group, proxy: proxy)
+                        }
+                    }
+                }
+
+                // 关闭换行时，每栏底部一条横向滚动条（钉在可视区底部，不随内容滚动）
+                if !state.wrapLines {
+                    scrollbarRow(paneWidth: paneWidth, textViewport: textViewport)
                 }
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    private func scrollbarRow(paneWidth: CGFloat, textViewport: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            DiffPaneScrollbar(contentWidth: state.contentWidth(isLeft: true) + 12,
+                              viewportWidth: textViewport,
+                              offset: Binding(get: { state.leftScroll },
+                                              set: { state.leftScroll = $0 }))
+                .frame(width: paneWidth)
+
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
+
+            DiffPaneScrollbar(contentWidth: state.contentWidth(isLeft: false) + 12,
+                              viewportWidth: textViewport,
+                              offset: Binding(get: { state.rightScroll },
+                                              set: { state.rightScroll = $0 }))
+                .frame(width: paneWidth)
+        }
+        .frame(height: 12)
+        .background(Color(nsColor: .underPageBackgroundColor))
+    }
+
+    /// 横向滚动（滚轮/触控板）：按栏钳制到 [0, 内容宽 - 可视宽]
+    private func scroll(isLeft: Bool, by delta: CGFloat, textViewport: CGFloat) {
+        let maximum = max(0, state.contentWidth(isLeft: isLeft) + 12 - textViewport)
+        guard maximum > 0 else { return }
+        let next = state.scrollOffset(isLeft: isLeft) + delta
+        state.setScrollOffset(min(max(next, 0), maximum), isLeft: isLeft)
     }
 
     private func scrollToCurrentGroup(_ group: Int?, proxy: ScrollViewProxy) {
@@ -68,7 +113,14 @@ struct DiffMergeView: View {
 struct MergeRowView: View {
     let row: DiffRow
     let paneWidth: CGFloat
+    /// 长行是否在栏内换行；关闭时正文按内容宽度铺开，由栏裁切并随横向偏移移动
+    var wrapLines: Bool = true
+    var leftOffset: CGFloat = 0
+    var rightOffset: CGFloat = 0
     let isCurrent: Bool
+
+    /// 行号列宽度（含右侧间距）。横向滚动上限要靠它算，避免两头对不上。
+    static let lineNumberWidth: CGFloat = 42
 
     var body: some View {
         switch row.kind {
@@ -127,7 +179,12 @@ struct MergeRowView: View {
         HStack(alignment: .top, spacing: 0) {
             lineNumber(cell, side: side)
             if let cell {
+                // 正文单独裁切在「行号列右侧」的区域内：不换行时正文整体左移，
+                // 若不裁切会盖住行号（行号必须始终可见，与 TortoiseGitMerge 一致）
                 cellContent(cell, side: side)
+                    .offset(x: wrapLines ? 0 : -offset(for: side))
+                    .frame(width: max(paneWidth - Self.lineNumberWidth, 1), alignment: .leading)
+                    .clipped()
             } else {
                 // 配对行缺失的一侧：灰色空格填充（保持两栏行高一致）
                 Color.clear
@@ -140,6 +197,10 @@ struct MergeRowView: View {
         // 兜底：极端长串（无可断行点）也不能画到隔壁栏去
         .clipped()
         .background(background(for: cell))
+    }
+
+    private func offset(for side: Side) -> CGFloat {
+        side == .old ? leftOffset : rightOffset
     }
 
     private func background(for cell: SideCell?) -> Color {
@@ -159,7 +220,7 @@ struct MergeRowView: View {
         return Text(value.map(String.init) ?? "")
             .font(.system(size: 10, design: .monospaced))
             .foregroundStyle(.tertiary)
-            .frame(width: 38, alignment: .trailing)
+            .frame(width: Self.lineNumberWidth - 4, alignment: .trailing)
             .padding(.trailing, 4)
     }
 
@@ -177,25 +238,32 @@ struct MergeRowView: View {
         }
     }
 
-    /// 行文本。栏内换行（不横向溢出）：差异工具里一行日志动辄几百字符，
-    /// 横向滚动在双栏布局下会让两栏错位，换行才是能读完全文的做法。
+    /// 行文本。换行开：栏内折行；换行关：单行铺开，由栏裁切 + 横向偏移。
     private func plainText(_ text: String) -> some View {
-        Text(text.isEmpty ? " " : text)
-            .font(.system(size: 11.5, design: .monospaced))
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.trailing, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        styledText(Text(text.isEmpty ? " " : text))
     }
 
     /// 词级高亮：`.changed` 段涂更深色块，其余保持原色。
     private func tokenText(_ tokens: [InlineToken], isDeletedSide: Bool) -> some View {
-        tokensText(tokens, isDeletedSide: isDeletedSide)
-            .font(.system(size: 11.5, design: .monospaced))
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.trailing, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        styledText(tokensText(tokens, isDeletedSide: isDeletedSide))
+    }
+
+    private func styledText(_ text: Text) -> some View {
+        Group {
+            if wrapLines {
+                text
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.trailing, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                // 不换行：按内容真实宽度铺开，超出部分由 pane 的 clipped() 裁掉
+                text
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, 12)
+            }
+        }
+        .font(.system(size: 11.5, design: .monospaced))
+        .textSelection(.enabled)
     }
 
     private func tokensText(_ tokens: [InlineToken], isDeletedSide: Bool) -> Text {

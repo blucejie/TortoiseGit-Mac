@@ -13,7 +13,24 @@ final class DiffMergeState: ObservableObject {
     /// 当前差异块编号（导航落点）
     @Published var currentGroup: Int?
     /// 多文件时的当前文件
-    @Published var selectedFileID: String?
+    @Published var selectedFileID: String? {
+        didSet {
+            guard oldValue != selectedFileID else { return }
+            // 换文件后横向位置没有意义（每栏内容宽度都变了）
+            leftScroll = 0
+            rightScroll = 0
+            measureContentWidths()
+        }
+    }
+
+    /// 长行是否在栏内换行。关掉后每栏底部出现横向滚动条（对应 TortoiseGitMerge 的「换行」）。
+    @Published private(set) var wrapLines: Bool = DiffPreferences.loadWrap()
+    /// 关闭换行时两栏各自的横向偏移（点）。行号列不跟着移动，只滚动正文。
+    @Published var leftScroll: CGFloat = 0
+    @Published var rightScroll: CGFloat = 0
+    /// 两栏正文的最大宽度（点），关闭换行时才有意义
+    @Published private(set) var leftContentWidth: CGFloat = 0
+    @Published private(set) var rightContentWidth: CGFloat = 0
 
     init(options: DiffOptions = DiffPreferences.load()) {
         self.options = options
@@ -27,6 +44,9 @@ final class DiffMergeState: ObservableObject {
         sideBySide = SideBySideDiff.build(from: diff, options: options)
         selectedFileID = sideBySide.files.first?.id
         currentGroup = currentFile?.firstChangeGroup
+        leftScroll = 0
+        rightScroll = 0
+        measureContentWidths()
     }
 
     /// 只重算词级高亮（ignoreCase 只影响 token 比较，不需要重跑 git）
@@ -46,6 +66,42 @@ final class DiffMergeState: ObservableObject {
     /// 新旧选项的 git 参数是否不同（决定要不要重跑 git）
     static func needsGitReload(from old: DiffOptions, to new: DiffOptions) -> Bool {
         old.gitArguments != new.gitArguments
+    }
+
+    // MARK: - 换行 / 横向滚动
+
+    /// 切换「换行」。关闭后长行不折断，改用每栏底部的横向滚动条查看剩余内容。
+    func setWrap(_ value: Bool) {
+        guard wrapLines != value else { return }
+        wrapLines = value
+        DiffPreferences.saveWrap(value)
+        leftScroll = 0
+        rightScroll = 0
+        measureContentWidths()
+    }
+
+    func contentWidth(isLeft: Bool) -> CGFloat {
+        isLeft ? leftContentWidth : rightContentWidth
+    }
+
+    /// 横向偏移（供视图绑定，写入时由视图按几何钳制）
+    func scrollOffset(isLeft: Bool) -> CGFloat {
+        isLeft ? leftScroll : rightScroll
+    }
+
+    func setScrollOffset(_ value: CGFloat, isLeft: Bool) {
+        if isLeft { leftScroll = value } else { rightScroll = value }
+    }
+
+    /// 只有关闭换行时才需要量宽度；打开换行时清零，避免残留值让滚动条误显示。
+    private func measureContentWidths() {
+        guard !wrapLines, let file = currentFile else {
+            leftContentWidth = 0
+            rightContentWidth = 0
+            return
+        }
+        leftContentWidth = DiffTextMetrics.maxWidth(of: file.rows.compactMap { $0.left?.line.text })
+        rightContentWidth = DiffTextMetrics.maxWidth(of: file.rows.compactMap { $0.right?.line.text })
     }
 
     // MARK: - 当前文件

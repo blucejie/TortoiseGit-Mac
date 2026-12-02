@@ -43,6 +43,15 @@ struct DiffToolbarView: View {
                 .help("忽略行尾更改（CRLF/LF）")
             Toggle("大小写", isOn: option(\.ignoreCase))
                 .help("忽略大小写更改")
+
+            Divider()
+                .frame(height: 14)
+
+            Toggle("换行", isOn: Binding(
+                get: { state.wrapLines },
+                set: { state.setWrap($0) }
+            ))
+            .help("长行在栏内换行（开启）／不折断、用每栏底部横向滚动条查看（关闭）")
         }
         .controlSize(.small)
         .toggleStyle(.checkbox)
