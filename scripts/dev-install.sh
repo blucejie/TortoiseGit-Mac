@@ -11,14 +11,14 @@ CONFIG="${1:-debug}"
 [[ "${CONFIG}" == --* ]] && CONFIG="debug"
 APP_SRC="${ROOT}/build/TortoiseGitMac.app"
 
-# 安装位置：优先跟随用户已有的安装（比如从 dmg 拖进 /Applications 的那份），
-# 否则装到 ~/Applications。
+# 安装位置：默认 ~/Applications（用户指定）。可用 TG_INSTALL_DIR 覆盖，
+# 或已存在 /Applications 安装且 ~/Applications 没有时跟随 /Applications。
 #
 # 为什么不能固定装 ~/Applications：同一个 bundle id 存在两份时，LaunchServices
 # 可能把 tortoisegit:// 交给"另一份"，于是改了半天的代码在右键菜单里看不到效果。
 if [[ -n "${TG_INSTALL_DIR:-}" ]]; then
   APP_DST="${TG_INSTALL_DIR}/TortoiseGitMac.app"
-elif [[ -d "/Applications/TortoiseGitMac.app" ]]; then
+elif [[ ! -d "${HOME}/Applications/TortoiseGitMac.app" && -d "/Applications/TortoiseGitMac.app" ]]; then
   APP_DST="/Applications/TortoiseGitMac.app"
 else
   APP_DST="${HOME}/Applications/TortoiseGitMac.app"
