@@ -154,6 +154,8 @@ final class MenuFactory {
         case .rebase: return "arrow.up.arrow.down"
         case .tag: return "tag"
         case .stash: return "archivebox"
+        case .shelve: return "shippingbox"
+        case .bisect: return "arrow.triangle.capsulepath"
         case .submodule: return "square.stack.3d.up"
         case .createPatch, .applyPatch: return "doc.badge.plus"
         case .export: return "square.and.arrow.up"

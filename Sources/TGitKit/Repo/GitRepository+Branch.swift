@@ -53,13 +53,6 @@ public struct SubmoduleEntry: Identifiable, Sendable {
     }
 }
 
-public struct RemoteInfo: Identifiable, Sendable {
-    public var id: String { name }
-    public let name: String
-    public let fetchURL: String
-    public let pushURL: String
-}
-
 /// 交互式变基的单个步骤。
 public struct RebaseStep: Identifiable, Sendable {
     public enum Action: String, CaseIterable, Sendable {
@@ -522,26 +515,4 @@ extension GitRepository {
         try await executor.run(["submodule", "deinit", "-f", path], in: root, timeout: 300)
     }
 
-    // MARK: - 远程
-
-    public func remotes() async throws -> [RemoteInfo] {
-        let result = try await executor.run(["remote", "-v"], in: root, timeout: 30)
-        guard result.exitCode == 0 else { return [] }
-        var order: [String] = []
-        var fetch: [String: String] = [:]
-        var push: [String: String] = [:]
-        for line in result.stdoutText.split(separator: "\n") {
-            let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard parts.count >= 3 else { continue }
-            let name = parts[0]
-            if !order.contains(name) { order.append(name) }
-            if parts[2].hasPrefix("(fetch)") { fetch[name] = parts[1] }
-            if parts[2].hasPrefix("(push)") { push[name] = parts[1] }
-        }
-        return order.map { RemoteInfo(name: $0, fetchURL: fetch[$0] ?? "", pushURL: push[$0] ?? "") }
-    }
-
-    public func addRemote(name: String, url: String) async throws -> GitResult {
-        try await executor.run(["remote", "add", name, url], in: root, timeout: 60)
-    }
 }

@@ -17,6 +17,7 @@ final class SyncSession: ObservableObject {
     @Published private(set) var busy: Busy = .none
     @Published private(set) var output: [OutputLine] = []
     @Published private(set) var lastResult: (ok: Bool, text: String)?
+    @Published private(set) var remotes: [RemoteInfo] = []
 
     struct OutputLine: Identifiable {
         let id = UUID()
@@ -34,6 +35,33 @@ final class SyncSession: ObservableObject {
 
     func refresh() async {
         snapshot = try? await repository.status(includeIgnored: false)
+        remotes = (try? await repository.remotes()) ?? []
+    }
+
+    // MARK: - 远程管理
+
+    func addRemote(name: String, url: String) async {
+        await perform("添加远程 \(name)") { try await self.repository.addRemote(name: name, url: url) }
+    }
+
+    func editRemoteURL(_ remote: RemoteInfo, url: String) async {
+        await perform("修改 \(remote.name) 的 URL") { try await self.repository.setRemoteURL(name: remote.name, url: url) }
+    }
+
+    func renameRemote(_ remote: RemoteInfo, to newName: String) async {
+        await perform("重命名远程 \(remote.name) → \(newName)") {
+            try await self.repository.renameRemote(from: remote.name, to: newName)
+        }
+    }
+
+    func removeRemote(_ remote: RemoteInfo) async {
+        await perform("删除远程 \(remote.name)") { try await self.repository.removeRemote(name: remote.name) }
+    }
+
+    func pruneRemote(_ remote: RemoteInfo) async {
+        await perform("清理 \(remote.name) 的过期分支引用") {
+            try await self.repository.pruneRemote(name: remote.name)
+        }
     }
 
     func fetch() async {
@@ -93,10 +121,20 @@ struct SyncView: View {
     @ObservedObject var session: SyncSession
     @Environment(\.dismiss) private var dismiss
     @State private var showPushConfirm = false
+    @State private var showAddForm = false
+    @State private var newRemoteName = ""
+    @State private var newRemoteURL = ""
+    @State private var editTarget: RemoteInfo?
+    @State private var editURL = ""
+    @State private var renameTarget: RemoteInfo?
+    @State private var renameText = ""
+    @State private var removeTarget: RemoteInfo?
 
     var body: some View {
         VStack(spacing: 0) {
             header
+            Divider()
+            remotesSection
             Divider()
             actionRow
             Divider()
@@ -181,6 +219,168 @@ struct SyncView: View {
             .padding(.vertical, 2)
             .background(Capsule().fill(color.opacity(0.16)))
             .foregroundStyle(color)
+    }
+
+    /// 远程管理条：TortoiseGit 把远程配置藏在 Settings 里，这里直接放在同步窗口，
+    /// 因为添加 / 换 URL / 清理过期引用都是围绕「同步」这个动作的。
+    private var remotesSection: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("远程")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                if session.remotes.isEmpty {
+                    Text("还没有配置任何远程仓库")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
+                Spacer()
+                Button {
+                    showAddForm = true
+                    newRemoteName = ""
+                    newRemoteURL = ""
+                } label: {
+                    Label("添加远程…", systemImage: "plus.circle")
+                }
+                .buttonStyle(.borderless)
+                .font(.system(size: 10.5))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+
+            ForEach(session.remotes) { remote in
+                HStack(spacing: 8) {
+                    Image(systemName: "externaldrive")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                    Text(remote.name)
+                        .font(.system(size: 11, weight: .medium))
+                    Text(remote.displayURL)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    if remote.fetchURL != remote.pushURL {
+                        Text("push 与 fetch 不同")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.orange)
+                    }
+                    Spacer()
+                    Button("拉取引用") {
+                        Task { await session.pruneRemote(remote) }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 10))
+                    .disabled(session.busy.isRunning)
+                    .help("只从该远程取引用并清理已删除的分支")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .contextMenu {
+                    Button("编辑 URL…") {
+                        editTarget = remote
+                        editURL = remote.fetchURL
+                    }
+                    Button("重命名…") {
+                        renameTarget = remote
+                        renameText = remote.name
+                    }
+                    Button("清理过期分支引用") {
+                        Task { await session.pruneRemote(remote) }
+                    }
+                    Divider()
+                    Button("删除远程…", role: .destructive) { removeTarget = remote }
+                }
+            }
+
+            if showAddForm {
+                HStack(spacing: 8) {
+                    TextField("名字（如 origin）", text: $newRemoteName)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 140)
+                    TextField("URL（https / ssh / 本地路径）", text: $newRemoteURL)
+                        .textFieldStyle(.roundedBorder)
+                    Button("确定") {
+                        Task {
+                            await session.addRemote(name: newRemoteName, url: newRemoteURL)
+                            showAddForm = false
+                        }
+                    }
+                    .disabled(newRemoteName.trimmingCharacters(in: .whitespaces).isEmpty
+                              || newRemoteURL.trimmingCharacters(in: .whitespaces).isEmpty
+                              || session.busy.isRunning)
+                    Button("取消") { showAddForm = false }
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+            }
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+        .sheet(item: $editTarget) { remote in
+            remoteEditSheet(remote)
+        }
+        .sheet(item: $renameTarget) { remote in
+            renameSheet(remote)
+        }
+        .alert("删除远程 \(removeTarget?.name ?? "")？", isPresented: Binding(
+            get: { removeTarget != nil },
+            set: { if !$0 { removeTarget = nil } }
+        ), presenting: removeTarget) { target in
+            Button("删除", role: .destructive) {
+                Task { await session.removeRemote(target) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { target in
+            Text("只删除本地的远程配置（\(target.fetchURL)），远程仓库本身不受影响；它关联的远程跟踪分支会一并移除。")
+        }
+    }
+
+    @ViewBuilder
+    private func remoteEditSheet(_ remote: RemoteInfo) -> some View {
+        VStack(spacing: 12) {
+            Text("修改 \(remote.name) 的 URL")
+                .font(.system(size: 12, weight: .semibold))
+            TextField("URL", text: $editURL)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                Spacer()
+                Button("取消") { editTarget = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("保存") {
+                    Task {
+                        await session.editRemoteURL(remote, url: editURL)
+                        editTarget = nil
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 460)
+    }
+
+    @ViewBuilder
+    private func renameSheet(_ remote: RemoteInfo) -> some View {
+        VStack(spacing: 12) {
+            Text("重命名远程 \(remote.name)")
+                .font(.system(size: 12, weight: .semibold))
+            TextField("新名字", text: $renameText)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                Spacer()
+                Button("取消") { renameTarget = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("保存") {
+                    Task {
+                        await session.renameRemote(remote, to: renameText)
+                        renameTarget = nil
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 400)
     }
 
     private var actionRow: some View {

@@ -76,6 +76,7 @@ public enum MenuCatalog {
             MenuEntry(.rename, "重命名…", scope: .singleSelectionOnly),
             MenuEntry(.delete, "删除…", scope: .requiresSelection),
             MenuEntry(.ignore, "忽略…", scope: .requiresSelection),
+            MenuEntry(.shelve, "搁置 / 恢复改动…"),
         ]),
         MenuGroup(title: nil, entries: [
             MenuEntry(.pull, "拉取…"),
@@ -89,6 +90,7 @@ public enum MenuCatalog {
             MenuEntry(.merge, "合并…"),
             MenuEntry(.rebase, "变基…"),
             MenuEntry(.tag, "打标签…"),
+            MenuEntry(.bisect, "二分查找（Bisect）…"),
             MenuEntry(.stash, "储藏…"),
             MenuEntry(.submodule, "子模块…"),
         ]),

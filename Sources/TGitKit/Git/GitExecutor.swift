@@ -9,6 +9,9 @@ public struct GitResult: Sendable {
 
     public var stdoutText: String { String(data: stdout, encoding: .utf8) ?? "" }
     public var succeeded: Bool { exitCode == 0 }
+
+    /// 哨兵结果：操作在 git 之外完成（比如纯文件操作），只是让返回类型对齐
+    public static let empty = GitResult(exitCode: 0, stdout: Data(), stderr: "", duration: 0)
 }
 
 public enum GitError: Error, CustomStringConvertible {

@@ -25,6 +25,12 @@ public enum TGVerb: String, Sendable, CaseIterable {
     case rename
     case delete
     case ignore
+    /// 搁置（Shelve）：命名、持久的改动暂存，与栈式的 stash 互补
+    case shelve
+
+    // 分支辅助
+    /// 二分查找（Bisect）：回答 good / bad，定位第一个坏提交
+    case bisect
 
     // 远程
     case pull

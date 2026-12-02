@@ -391,6 +391,8 @@ enum FeatureNaming {
         case .rebase: return "变基"
         case .tag: return "打标签"
         case .stash: return "贮藏"
+        case .shelve: return "搁置"
+        case .bisect: return "二分查找"
         case .submodule: return "子模块"
         case .createPatch: return "创建补丁"
         case .applyPatch: return "应用补丁"

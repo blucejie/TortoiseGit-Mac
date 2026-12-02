@@ -228,6 +228,16 @@ final class DialogRouter {
             content = AnyView(StashView(session: session))
             size = NSSize(width: 940, height: 600)
 
+        case .shelve:
+            let session = ShelveSession(root: root, repository: repository)
+            content = AnyView(ShelveView(session: session))
+            size = NSSize(width: 880, height: 540)
+
+        case .bisect:
+            let session = BisectSession(root: root, repository: repository)
+            content = AnyView(BisectView(session: session))
+            size = NSSize(width: 760, height: 520)
+
         case .submodule:
             let session = SubmoduleSession(root: root, repository: repository)
             content = AnyView(SubmoduleView(session: session))

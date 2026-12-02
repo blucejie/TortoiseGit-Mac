@@ -537,3 +537,149 @@ extension GitFeatureIntegrationTests {
         XCTAssertEqual(after.map(\.hash), before.map(\.hash), "拒绝后历史不能有任何变化")
     }
 }
+
+extension GitFeatureIntegrationTests {
+    // MARK: - 远程管理
+
+    func testRemoteCRUDRoundtrip() async throws {
+        // 初始为空
+        let initial = try await repository.remotes()
+        XCTAssertEqual(initial.count, 0)
+
+        try await repository.addRemote(name: "origin", url: "/tmp/fake-origin.git")
+        try await repository.addRemote(name: "mirror", url: "/tmp/fake-mirror.git")
+
+        var list = try await repository.remotes()
+        XCTAssertEqual(list.map(\.name), ["mirror", "origin"])
+        XCTAssertEqual(list[0].fetchURL, "/tmp/fake-mirror.git")
+        XCTAssertEqual(list[0].pushURL, "/tmp/fake-mirror.git")
+
+        // 改 URL：fetch 与 push 都要变
+        try await repository.setRemoteURL(name: "origin", url: "/tmp/new-origin.git")
+        list = try await repository.remotes()
+        XCTAssertEqual(list[0].name, "mirror")
+        XCTAssertEqual(list[0].fetchURL, "/tmp/fake-mirror.git")
+        XCTAssertEqual(list[1].name, "origin")
+        XCTAssertEqual(list[1].fetchURL, "/tmp/new-origin.git")
+        XCTAssertEqual(list[1].pushURL, "/tmp/new-origin.git", "改 URL 要同时改 fetch 与 push")
+
+        // 重命名
+        try await repository.renameRemote(from: "mirror", to: "upstream")
+        list = try await repository.remotes()
+        XCTAssertEqual(list.map(\.name), ["origin", "upstream"])
+
+        // 删除
+        try await repository.removeRemote(name: "upstream")
+        list = try await repository.remotes()
+        XCTAssertEqual(list.map(\.name), ["origin"])
+    }
+
+    func testRemoteAddRejectsInvalidName() async throws {
+        do {
+            _ = try await repository.addRemote(name: "", url: "/tmp/x.git")
+            XCTFail("空名字必须拒绝")
+        } catch { /* 预期 */ }
+        do {
+            _ = try await repository.addRemote(name: "a b", url: "/tmp/x.git")
+            XCTFail("带空格的名字必须拒绝")
+        } catch { /* 预期 */ }
+    }
+
+    // MARK: - 搁置
+
+    func testShelveRestoresWorktreeAndCanUnshelve() async throws {
+        try write("原始内容\n", to: "a.txt")
+        try write("第二行\n", to: "b.txt")
+        try await commitAll("初始")
+
+        try write("改过的内容\n", to: "a.txt")
+
+        _ = try await repository.shelve(name: "实验1")
+
+        // 搁置后文件回到 HEAD 状态
+        let content = try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8)
+        XCTAssertEqual(content, "原始内容\n", "搁置后工作区应恢复")
+
+        let shelves = await repository.shelves()
+        XCTAssertEqual(shelves.count, 1)
+        XCTAssertEqual(shelves[0].name, "实验1")
+        XCTAssertEqual(shelves[0].paths, ["a.txt"])
+
+        // 应用回来
+        let result = try await repository.unshelve(name: "实验1")
+        XCTAssertEqual(result.exitCode, 0, "应用应成功：\(result.stderr)")
+        let restored = try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8)
+        XCTAssertEqual(restored, "改过的内容\n", "应用货架应恢复改动")
+
+        // 货架保留，可删除
+        let after = await repository.shelves()
+        XCTAssertEqual(after.count, 1, "应用不删除货架")
+        _ = try await repository.deleteShelve(name: "实验1")
+        let final = await repository.shelves()
+        XCTAssertEqual(final.count, 0)
+    }
+
+    func testShelveRejectsEmptyWorktreeAndDuplicateName() async throws {
+        try write("内容\n", to: "a.txt")
+        try await commitAll("初始")
+
+        // 没有改动
+        do {
+            _ = try await repository.shelve(name: "空的")
+            XCTFail("没有改动必须拒绝")
+        } catch { /* 预期 */ }
+
+        try write("改动\n", to: "a.txt")
+        _ = try await repository.shelve(name: "同名")
+        do {
+            _ = try await repository.shelve(name: "同名")
+            XCTFail("重名必须拒绝")
+        } catch { /* 预期 */ }
+    }
+
+    // MARK: - 二分查找
+
+    func testBisectFindsFirstBadCommit() async throws {
+        for index in 1...5 {
+            try write("版本 \(index)\n", to: "n.txt")
+            try await commitAll("第 \(index) 版")
+        }
+        // 日志从新到旧，反转成从旧到新：[v1, v2, v3, v4, v5]
+        let commits = Array(try await repository.log(limit: 10).commits.reversed())
+        XCTAssertEqual(commits.count, 5)
+        // 第 3 版开始是坏的：good = v2，bad = v5
+        let goodHash = commits[1].hash
+        let badHash = commits[4].hash
+
+        let start = try await repository.bisectStart(bad: badHash, good: goodHash)
+        XCTAssertEqual(start.exitCode, 0, "开始二分应成功：\(start.stderr)")
+
+        let badSet = Set([commits[2].hash, commits[3].hash, commits[4].hash])
+        var state = await repository.bisectState()
+        XCTAssertTrue(state.inProgress)
+
+        // 模拟人工判定：git 每次切到一个提交，按它的真实好坏回答
+        var rounds = 0
+        while state.inProgress && rounds < 5 {
+            let current = state.currentHash
+            let isBad = badSet.contains(current)
+            let answer = isBad ? try await repository.bisectBad() : try await repository.bisectGood()
+            XCTAssertEqual(answer.exitCode, 0, "回答应成功：\(answer.stderr)")
+            state = await repository.bisectState()
+            rounds += 1
+        }
+
+        XCTAssertNotNil(state.conclusion, "回答足够多后应得出结论：\(state.logText)")
+        XCTAssertTrue(state.conclusion?.hasPrefix("# first bad commit") == true)
+        // 结论里的提交号应是 v3
+        if let conclusion = state.conclusion {
+            XCTAssertTrue(conclusion.contains(commits[2].hash.prefix(8)),
+                          "结论应指向 v3：\(conclusion)")
+        }
+
+        let reset = try await repository.bisectReset()
+        XCTAssertEqual(reset.exitCode, 0)
+        let final = await repository.bisectState()
+        XCTAssertFalse(final.inProgress, "reset 后不应再处于二分状态")
+    }
+}
