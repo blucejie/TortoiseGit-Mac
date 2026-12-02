@@ -42,6 +42,12 @@ final class CmdClickMonitor {
     private var monitor: Any?
     private(set) var frames: [String: CGRect] = [:]
 
+    /// 自维护的修饰键状态：flagsChanged 事件更新。
+    /// 为什么不能只信点击事件自带的 flags：某些鼠标驱动 / 远程控制工具会
+    /// 合成点击事件且不带修饰键（实测 flags=0x0，连全局状态都读到 0），
+    /// 但修饰键本身的 flagsChanged 事件是正常到达的，所以自己记状态。
+    private var cmdHeld = false
+
     /// ⌘ 点击命中某一行时回调（参数为该行的提交哈希）
     var onCmdClick: ((String) -> Void)?
 
@@ -80,7 +86,8 @@ final class CmdClickMonitor {
     private func intercept(_ event: NSEvent) -> NSEvent? {
         if event.type == .flagsChanged {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            ClickDiag.write("flagsChanged flags=0x\(String(flags.rawValue, radix: 16))")
+            cmdHeld = flags.contains(.command)
+            ClickDiag.write("flagsChanged flags=0x\(String(flags.rawValue, radix: 16)) cmdHeld=\(cmdHeld)")
             return event
         }
         guard event.type == .leftMouseDown else { return event }
@@ -90,8 +97,8 @@ final class CmdClickMonitor {
         // 所以除事件自带的 flags 外，还要读全局键盘实时状态兜底。
         let eventFlags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let globalFlags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let hasCmd = eventFlags.contains(.command) || globalFlags.contains(.command)
-        ClickDiag.write("mouseDown winMatch=\(event.window === attachedWindow) cmd=\(hasCmd) eventFlags=0x\(String(eventFlags.rawValue, radix: 16)) globalFlags=0x\(String(globalFlags.rawValue, radix: 16)) pt=\(event.locationInWindow)")
+        let hasCmd = eventFlags.contains(.command) || globalFlags.contains(.command) || cmdHeld
+        ClickDiag.write("mouseDown winMatch=\(event.window === attachedWindow) cmd=\(hasCmd) eventFlags=0x\(String(eventFlags.rawValue, radix: 16)) globalFlags=0x\(String(globalFlags.rawValue, radix: 16)) cmdHeld=\(cmdHeld) pt=\(event.locationInWindow)")
 
         guard event.window === attachedWindow,
               hasCmd
