@@ -49,4 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
+
+    /// 退出前询问：差异窗口里可能有还没保存的工作树修改。
+    ///
+    /// 只靠 `windowShouldClose` 拦不住 ⌘Q——退出流程不会走窗口关闭代理。
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        DialogRouter.shared.confirmTerminationForAllWindows() ? .terminateNow : .terminateCancel
+    }
 }

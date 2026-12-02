@@ -85,6 +85,12 @@ public struct DiffLine: Sendable, Identifiable {
 /// TortoiseGit 默认也是逐行统一 diff，用户在这一点上有明确的肌肉记忆。
 public enum UnifiedDiffParser {
 
+    /// CRLF 文件的行在 diff 输出里尾部会带一个 `\r`（`-`/`+` 前缀之后、行尾 `\n` 之前）。
+    /// 不剥掉的话：双栏会把 `\r` 渲染成看不见的字符导致行宽算错，行内编辑保存时也会把它写进缓冲区。
+    private static func stripCR(_ text: String) -> String {
+        text.hasSuffix("\r") ? String(text.dropLast()) : text
+    }
+
     public static func parse(_ text: String, duration: TimeInterval = 0) -> UnifiedDiff {
         var lines = text.components(separatedBy: "\n")
         // diff 输出必然以换行结尾，切分后最后会多出一个空串。
@@ -187,12 +193,12 @@ public enum UnifiedDiffParser {
 
                 if raw.hasPrefix("+") {
                     body.append(DiffLine(kind: .addition,
-                                         text: String(raw.dropFirst()),
+                                         text: stripCR(String(raw.dropFirst())),
                                          oldLine: nil, newLine: newLine))
                     newLine += 1
                 } else if raw.hasPrefix("-") {
                     body.append(DiffLine(kind: .deletion,
-                                         text: String(raw.dropFirst()),
+                                         text: stripCR(String(raw.dropFirst())),
                                          oldLine: oldLine, newLine: nil))
                     oldLine += 1
                 } else if raw.hasPrefix("\\") {
@@ -200,7 +206,7 @@ public enum UnifiedDiffParser {
                 } else {
                     // 上下文行以单个空格开头；空行在末尾可能被吃掉，按上下文处理
                     let text = raw.hasPrefix(" ") ? String(raw.dropFirst()) : raw
-                    body.append(DiffLine(kind: .context, text: text,
+                    body.append(DiffLine(kind: .context, text: stripCR(text),
                                          oldLine: oldLine, newLine: newLine))
                     oldLine += 1
                     newLine += 1

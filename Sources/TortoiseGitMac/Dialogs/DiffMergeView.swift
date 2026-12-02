@@ -10,6 +10,8 @@ struct DiffMergeView: View {
     @ObservedObject var state: DiffMergeState
     var emptyText = "没有可显示的差异"
     var isLoading = false
+    /// 传入即开启右栏行内编辑（只读宿主不传）
+    var inlineEdit: InlineEditContext? = nil
 
     var body: some View {
         if state.sideBySide.isEmpty {
@@ -26,6 +28,9 @@ struct DiffMergeView: View {
             let paneWidth = max(320, (geo.size.width - 1) / 2)
             // 正文可视宽度：栏宽减去行号列（横向滚动上限按它算）
             let textViewport = max(paneWidth - MergeRowView.lineNumberWidth, 1)
+            // 内容比可视区矮时双向 ScrollView 会把内容竖直居中（看着像"悬在半空"），
+            // 把内容最小高度顶到可视高度，就始终从顶部开始排。
+            let viewportHeight = max(geo.size.height - (state.wrapLines ? 0 : 12), 1)
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     ScrollView([.vertical, .horizontal]) {
@@ -36,11 +41,13 @@ struct DiffMergeView: View {
                                              wrapLines: state.wrapLines,
                                              horizontalOffset: state.horizontalOffset,
                                              isCurrent: row.changeGroup != nil
-                                                && row.changeGroup == state.currentGroup)
+                                                && row.changeGroup == state.currentGroup,
+                                             inlineEdit: inlineEdit)
                                     .id(row.id)
                             }
                         }
                         .frame(minWidth: geo.size.width, alignment: .leading)
+                        .frame(minHeight: viewportHeight, alignment: .top)
                         .padding(.bottom, 8)
                     }
                     .background(DiffScrollWheelMonitor { _, delta in
@@ -54,6 +61,15 @@ struct DiffMergeView: View {
                         if let group = state.currentFile?.firstChangeGroup {
                             state.currentGroup = group
                             scrollToCurrentGroup(group, proxy: proxy)
+                        }
+                    }
+                    .onChange(of: inlineEdit?.editingLine) { _, line in
+                        // 进入编辑后把该行滚到可视区中间（LazyVStack 里被回收就点不到输入框了）
+                        guard let line, let file = state.currentFile,
+                              let row = file.rows.first(where: { $0.right?.line.newLine == line })
+                        else { return }
+                        withAnimation(.easeInOut(duration: 0.1)) {
+                            proxy.scrollTo(row.id, anchor: .center)
                         }
                     }
                 }
@@ -110,6 +126,18 @@ struct DiffMergeView: View {
 
 // MARK: - 单行
 
+/// 右栏行内编辑的上下文（只读宿主不传，行为和以前完全一致）。
+struct InlineEditContext {
+    var isEnabled: Bool
+    /// 正在编辑的工作树行号（1-based）；nil = 没在编辑
+    var editingLine: Int?
+    /// 已改动但还没保存的行：行号（1-based）→ 新文本
+    var overrides: [Int: String]
+    var onBegin: (Int, String) -> Void
+    var onCommit: (Int, String, InlineLineEditor.Move) -> Void
+    var onCancel: () -> Void
+}
+
 /// 一行双栏内容。hunk 头与截断提示独占整行宽度。
 struct MergeRowView: View {
     let row: DiffRow
@@ -119,6 +147,7 @@ struct MergeRowView: View {
     /// 两栏共用的横向偏移（点）：两栏永远看同一列字符
     var horizontalOffset: CGFloat = 0
     let isCurrent: Bool
+    var inlineEdit: InlineEditContext? = nil
 
     /// 行号列宽度（含右侧间距）。横向滚动上限要靠它算，避免两头对不上。
     static let lineNumberWidth: CGFloat = 42
@@ -178,13 +207,33 @@ struct MergeRowView: View {
     private func pane(_ cell: SideCell?, side: Side) -> some View {
         HStack(alignment: .top, spacing: 0) {
             lineNumber(cell, side: side)
+                // 未保存的改动标记画在行号槽里：窗口拉得再宽也紧贴内容，不会飘到右边缘
+                .overlay(alignment: .leading) {
+                    if side == .new, let config = inlineEdit, config.isEnabled,
+                       let newLine = cell?.line.newLine,
+                       config.overrides[newLine] != nil {
+                        Circle()
+                            .fill(Color.orange)
+                            .frame(width: 5, height: 5)
+                            .offset(x: -1)
+                            .help("此行的修改尚未保存")
+                    }
+                }
             if let cell {
                 // 正文单独裁切在「行号列右侧」的区域内：不换行时正文整体左移，
                 // 若不裁切会盖住行号（行号必须始终可见，与 TortoiseGitMerge 一致）
-                cellContent(cell, side: side)
-                    .offset(x: wrapLines ? 0 : -horizontalOffset)
-                    .frame(width: max(paneWidth - Self.lineNumberWidth, 1), alignment: .leading)
-                    .clipped()
+                Group {
+                    if side == .new, let config = inlineEdit, config.isEnabled,
+                       let line = cell.line.newLine,
+                       cell.displayKind == .added || cell.displayKind == .context {
+                        inlineEditableText(cell: cell, line: line, config: config)
+                    } else {
+                        cellContent(cell, side: side)
+                    }
+                }
+                .offset(x: wrapLines ? 0 : -horizontalOffset)
+                .frame(width: max(paneWidth - Self.lineNumberWidth, 1), alignment: .leading)
+                .clipped()
             } else {
                 // 配对行缺失的一侧：灰色空格填充（保持两栏行高一致）
                 Color.clear
@@ -197,6 +246,36 @@ struct MergeRowView: View {
         // 兜底：极端长串（无可断行点）也不能画到隔壁栏去
         .clipped()
         .background(background(for: cell))
+    }
+
+    /// 右栏可编辑行的渲染：编辑态给输入框，改过的行给纯文本 + 橙点，其余保持原样。
+    ///
+    /// 只开放「工作树里真实存在的行」（`displayKind` 是 context/added 且 `newLine` 有值）：
+    /// 纯删除行在右栏并不存在，改成什么都会让行号对不上。
+    @ViewBuilder
+    private func inlineEditableText(cell: SideCell, line: Int,
+                                    config: InlineEditContext) -> some View {
+        let override = config.overrides[line]
+        if config.editingLine == line {
+            InlineLineEditor(text: override ?? cell.line.text,
+                             onCommit: { text, move in config.onCommit(line, text, move) },
+                             onCancel: { config.onCancel() })
+                .frame(height: DiffTextMetrics.lineHeight)
+        } else if let override {
+            plainText(override)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { config.onBegin(line, override) }
+                .contextMenu {
+                    Button("编辑此行") { config.onBegin(line, override) }
+                }
+        } else {
+            cellContent(cell, side: .new)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { config.onBegin(line, cell.line.text) }
+                .contextMenu {
+                    Button("编辑此行") { config.onBegin(line, cell.line.text) }
+                }
+        }
     }
 
     private func background(for cell: SideCell?) -> Color {

@@ -14,9 +14,13 @@ final class DialogRouter {
     static let shared = DialogRouter()
 
     private var windows: [String: NSWindow] = [:]
+    /// 窗口被重新唤起时的刷新动作（差异窗口据此重跑 git；有未保存修改时会自己跳过）
+    private var refreshHandlers: [String: () -> Void] = [:]
 
     /// 打开（或前置）某个仓库的某个对话框。
-    func open(verb: TGVerb, root: URL, paths: [URL] = []) {
+    ///
+    /// - Parameter revision: 只有「与工作区比较」用得上（左侧那个提交）。
+    func open(verb: TGVerb, root: URL, paths: [URL] = [], revision: String? = nil) {
         // 不依赖仓库的动作先处理：在非仓库目录里也能用「克隆」「帮助」「关于」。
         switch verb {
         case .clone:
@@ -42,13 +46,6 @@ final class DialogRouter {
             return
         }
 
-        let key = "\(verb.rawValue)#\(root.path)"
-        if let existing = windows[key] {
-            existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-
         // 右键点在仓库根目录本身时，paths 里就是根目录——不能拿它当过滤条件，
         // 否则日志窗口会按"仓库名"去过滤，结果是一条都不显示。
         let rootPath = root.standardizedFileURL.path
@@ -59,8 +56,22 @@ final class DialogRouter {
             return full.hasPrefix(prefix) ? String(full.dropFirst(prefix.count)) : path.lastPathComponent
         }
 
+        // 差异窗口必须按「文件 + 比较目标」区分，否则同一仓库比较第二个文件时
+        // 只会把旧窗口前置，内容还是第一个文件。
+        let key = windowKey(verb: verb, root: root, relative: relative, revision: revision)
+        if let existing = windows[key] {
+            refreshHandlers[key]?()
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
         let content: AnyView
         var size = NSSize(width: 900, height: 580)
+        /// 关闭前询问（差异窗口用它拦"有未保存修改"）
+        var closeGuard: (() -> Bool)?
+        /// 退出 App 前询问
+        var terminationGuard: (() -> Bool)?
 
         switch verb {
         case .commit, .add:
@@ -109,13 +120,45 @@ final class DialogRouter {
             content = AnyView(RebaseView(session: session))
             size = NSSize(width: 860, height: 620)
 
-        case .diff, .diffPrevious, .unified:
-            // 「与上一版本比较」走 TortoiseGitMerge 式双栏视图；
-            // 「显示原始补丁（统一格式）」保留旧的单列渲染。
-            let session = DiffSession(root: root, repository: repository, relativePaths: relative,
-                                      style: verb == .unified ? .rawPatch : .merge)
-            content = AnyView(DiffWindowView(session: session))
-            size = NSSize(width: 880, height: 600)
+        case .diff, .diffPrevious, .unified, .compareWithWorktree:
+            // 「差异」/「上一版本」走 TortoiseGitMerge 式双栏；
+            // 「显示原始补丁」保留旧的单列渲染；「与工作区比较」左侧是某个提交。
+            var target: DiffSession.Target = .worktreeVsHead
+            var valid = true
+            switch verb {
+            case .diffPrevious:
+                if relative.count == 1 {
+                    target = .worktreeVsPrevious(path: relative[0])
+                } else {
+                    valid = false
+                }
+            case .compareWithWorktree:
+                if let revision, relative.count == 1 {
+                    target = .commitVsWorktree(commit: revision)
+                } else {
+                    valid = false
+                }
+            default:
+                break
+            }
+
+            if valid {
+                let session = DiffSession(root: root, repository: repository,
+                                          relativePaths: relative,
+                                          style: verb == .unified ? .rawPatch : .merge,
+                                          target: target)
+                content = AnyView(DiffWindowView(session: session))
+                size = NSSize(width: 880, height: 600)
+                refreshHandlers[key] = { [weak session] in
+                    guard let session else { return }
+                    Task { @MainActor in await session.refreshIfClean() }
+                }
+                closeGuard = { [weak session] in session?.requestWindowClose() ?? true }
+                terminationGuard = { [weak session] in session?.confirmTermination() ?? true }
+            } else {
+                content = AnyView(EmptyTargetView(verb: verb))
+                size = NSSize(width: 420, height: 220)
+            }
 
         case .blame:
             let target = relative.first ?? ""
@@ -218,7 +261,9 @@ final class DialogRouter {
         let window = makeWindow(title: windowTitle(verb: verb, root: root),
                                 content: content,
                                 size: size,
-                                key: key)
+                                key: key,
+                                closeGuard: closeGuard,
+                                terminationGuard: terminationGuard)
         windows[key] = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -284,7 +329,9 @@ final class DialogRouter {
                             content: AnyView,
                             size: NSSize,
                             key: String,
-                            autosave: Bool = true) -> NSWindow {
+                            autosave: Bool = true,
+                            closeGuard: (() -> Bool)? = nil,
+                            terminationGuard: (() -> Bool)? = nil) -> NSWindow {
         let hosting = NSHostingView(rootView: content)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
@@ -320,8 +367,47 @@ final class DialogRouter {
         window.delegate = WindowCloser.shared
         WindowCloser.shared.register(key: key) { [weak self] in
             self?.windows.removeValue(forKey: key)
+            self?.refreshHandlers.removeValue(forKey: key)
         }
+        WindowCloser.shared.registerGuards(key: key,
+                                           close: closeGuard,
+                                           termination: terminationGuard)
         return window
+    }
+
+    /// 「与工作区比较」：从日志 / 版本图 / 仓库浏览器发起，必须带上提交哈希。
+    func openCompareWithWorktree(root: URL, relativePath: String, commit: String) {
+        open(verb: .compareWithWorktree, root: root,
+             paths: [root.appendingPathComponent(relativePath)], revision: commit)
+    }
+
+    /// 退出 App 前统一询问（⌘Q 走这条路，不经过 windowShouldClose）。
+    func confirmTerminationForAllWindows() -> Bool {
+        WindowCloser.shared.confirmTermination()
+    }
+
+    /// 差异窗口的 key：动词 + 仓库 + 文件集合 + 比较目标。
+    ///
+    /// 文件集合用 FNV-1a 压成一个短串——窗口 key 同时充当 frameAutosaveName，
+    /// 直接塞完整路径会让名字超长（还有斜杠、冒号），恢复尺寸的行为会变得不可预期。
+    private func windowKey(verb: TGVerb, root: URL, relative: [String], revision: String?) -> String {
+        switch verb {
+        case .diff, .diffPrevious, .unified, .compareWithWorktree:
+            let seed = relative.sorted().joined(separator: "|") + "#" + (revision ?? "")
+            return "\(verb.rawValue)#\(root.path)#\(Self.stableHash(seed))"
+        default:
+            return "\(verb.rawValue)#\(root.path)"
+        }
+    }
+
+    /// FNV-1a 64 位；不用 `hashValue`，它每次启动都不一样，frameAutosave 会失效。
+    static func stableHash(_ text: String) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in text.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x100_0000_01b3
+        }
+        return String(hash, radix: 16)
     }
 
     private func windowTitle(verb: TGVerb, root: URL) -> String {
@@ -339,13 +425,39 @@ final class DialogRouter {
 }
 
 /// 窗口关闭时把自己从路由表里摘掉，避免字典持有已关闭窗口。
+///
+/// 同时承担"关闭前询问"：差异窗口有未保存修改时，`windowShouldClose` 会返回 false
+/// 把这次关闭拦下来（保存成功后再 `performClose`）。
 @MainActor
 final class WindowCloser: NSObject, NSWindowDelegate {
     static let shared = WindowCloser()
     private var handlers: [String: () -> Void] = [:]
+    private var closeGuards: [String: () -> Bool] = [:]
+    private var terminationGuards: [String: () -> Bool] = [:]
 
     func register(key: String, handler: @escaping () -> Void) {
         handlers[key] = handler
+    }
+
+    func registerGuards(key: String,
+                        close: (() -> Bool)?,
+                        termination: (() -> Bool)?) {
+        closeGuards[key] = close
+        terminationGuards[key] = termination
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let identifier = sender.identifier?.rawValue,
+              let guardClosure = closeGuards[identifier] else { return true }
+        return guardClosure()
+    }
+
+    /// 退出 App 前的统一询问：任一个窗口不同意就中止退出。
+    func confirmTermination() -> Bool {
+        for guardClosure in terminationGuards.values {
+            if !guardClosure() { return false }
+        }
+        return true
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -354,5 +466,7 @@ final class WindowCloser: NSObject, NSWindowDelegate {
               let handler = handlers[identifier] else { return }
         handler()
         handlers.removeValue(forKey: identifier)
+        closeGuards.removeValue(forKey: identifier)
+        terminationGuards.removeValue(forKey: identifier)
     }
 }

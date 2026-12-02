@@ -7,6 +7,9 @@ public enum TGVerb: String, Sendable, CaseIterable {
     case diff
     case diffPrevious = "diffprev"
     case unified
+    /// 某提交里的文件 vs 当前工作区（TortoiseGit 的 Compare with working tree）。
+    /// 只在 App 内的日志 / 版本图 / 仓库浏览器里发起，Finder 右键没有「某提交」这个上下文。
+    case compareWithWorktree = "compareworktree"
     case blame
     case revisionGraph = "revisiongraph"
     case repoBrowser = "repobrowser"
@@ -70,8 +73,8 @@ public enum TGVerb: String, Sendable, CaseIterable {
     /// 只读动词可放宽签名校验；破坏性动词强制校验。
     public var isReadOnly: Bool {
         switch self {
-        case .log, .diff, .diffPrevious, .unified, .blame, .revisionGraph, .repoBrowser,
-             .properties, .reflog, .settings, .help, .about, .refresh, .selfCheck:
+        case .log, .diff, .diffPrevious, .unified, .compareWithWorktree, .blame, .revisionGraph,
+             .repoBrowser, .properties, .reflog, .settings, .help, .about, .refresh, .selfCheck:
             return true
         default:
             return false

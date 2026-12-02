@@ -429,6 +429,23 @@ struct GraphView: View {
                                         .padding(.vertical, 1)
                                         .background(Color.secondary.opacity(0.10),
                                                     in: RoundedRectangle(cornerRadius: 3))
+                                        .contentShape(Rectangle())
+                                        .help(file.path)
+                                        .contextMenu {
+                                            if let commit = session.selected {
+                                                Button("与工作区比较") {
+                                                    DialogRouter.shared.openCompareWithWorktree(
+                                                        root: session.root,
+                                                        relativePath: file.path,
+                                                        commit: commit.hash)
+                                                }
+                                                .disabled(file.change == .deleted)
+                                            }
+                                            Button("复制路径") {
+                                                NSPasteboard.general.clearContents()
+                                                NSPasteboard.general.setString(file.path, forType: .string)
+                                            }
+                                        }
                                 }
                             }
                         }

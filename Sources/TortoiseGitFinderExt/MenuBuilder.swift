@@ -95,6 +95,10 @@ final class MenuFactory {
             return context.isInsideRepo && context.hasSelection
         case .singleSelectionOnly:
             return context.isInsideRepo && context.isSingle
+        case .multiFileSelection:
+            // 只看 URL 是否带目录尾斜杠，不 stat——Finder 右键要 5ms 内返回
+            return context.isInsideRepo && context.hasSelection
+                && context.selection.allSatisfy { !$0.hasDirectoryPath }
         }
     }
 
@@ -128,6 +132,7 @@ final class MenuFactory {
         case .commit: return "checkmark.seal"
         case .log, .reflog: return "list.bullet.rectangle"
         case .diff, .diffPrevious, .unified: return "rectangle.split.2x1"
+        case .compareWithWorktree: return "arrow.left.arrow.right.square"
         case .blame: return "text.alignleft"
         case .revisionGraph: return "point.3.connected.trianglepath.dotted"
         case .repoBrowser: return "folder"

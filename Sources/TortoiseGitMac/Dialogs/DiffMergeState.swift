@@ -42,11 +42,13 @@ final class DiffMergeState: ObservableObject {
 
     /// 用 options 重建 side-by-side 配对并重置导航。
     /// 选项变化后的调用方负责决定是否重跑 git（见 `needsGitReload`）。
-    func bind(_ diff: UnifiedDiff) {
+    ///
+    /// - Parameter preservingFile: 多文件窗口保存/刷新后保持当前选中的文件，避免跳回第一个。
+    func bind(_ diff: UnifiedDiff, preservingFile id: String? = nil) {
         sideBySide = SideBySideDiff.build(from: diff, options: options)
-        selectedFileID = sideBySide.files.first?.id
+        let preserved = id.flatMap { target in sideBySide.files.first { $0.id == target }?.id }
+        selectedFileID = preserved ?? sideBySide.files.first?.id
         currentGroup = currentFile?.firstChangeGroup
-        horizontalOffset = 0
         measureContentWidths()
     }
 
@@ -59,9 +61,9 @@ final class DiffMergeState: ObservableObject {
     private var currentDiff: UnifiedDiff = .empty
 
     /// 绑定并记住原始 diff。一般入口都走这个。
-    func bindAndKeep(_ diff: UnifiedDiff) {
+    func bindAndKeep(_ diff: UnifiedDiff, preservingFile id: String? = nil) {
         currentDiff = diff
-        bind(diff)
+        bind(diff, preservingFile: id)
     }
 
     /// 新旧选项的 git 参数是否不同（决定要不要重跑 git）

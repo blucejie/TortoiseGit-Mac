@@ -15,6 +15,14 @@ enum DiffTextMetrics {
         ("0" as NSString).size(withAttributes: [.font: font]).width
     }()
 
+    /// 单行文本的行高。
+    ///
+    /// 行内编辑器（NSTextField）必须用这个高度，才能和相邻的 `Text` 行严丝合缝；
+    /// 差一个点都会在编辑时看到整行上下跳动。
+    static var lineHeight: CGFloat {
+        ceil(font.ascender - font.descender + font.leading)
+    }
+
     /// 需要精确测量的候选行数
     private static let candidateCount = 8
 

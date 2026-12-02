@@ -316,6 +316,10 @@ final class AppModel: ObservableObject {
             openDialog(verb: .about, root: link.root ?? demoDirectory)
         case .help:
             openDialog(verb: .help, root: link.root ?? demoDirectory)
+        case .compareWithWorktree:
+            // 这个动作必须知道"和哪个提交比"，URL 里没有提交信息，只能从界面里发起
+            append("「与工作区比较」需要指定提交，请在日志窗口、版本图或仓库浏览器的文件列表里使用。",
+                   error: true)
         default:
             // 其余动词一律落到对应的 TortoiseGit 式对话框
             guard let target = link.root ?? link.paths.first else {
@@ -363,6 +367,7 @@ final class AppModel: ObservableObject {
         case .commit: return "提交"
         case .log: return "日志"
         case .diff, .diffPrevious, .unified: return "差异"
+        case .compareWithWorktree: return "与工作区比较"
         case .revert: return "还原"
         case .sync, .pull, .push, .fetch: return "同步"
         default: return verb.rawValue

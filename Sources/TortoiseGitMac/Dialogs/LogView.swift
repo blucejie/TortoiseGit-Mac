@@ -754,6 +754,12 @@ struct LogView: View {
         .help(change.path)
         .contextMenu {
             if let hash = session.selectedHash {
+                Button("与工作区比较") {
+                    DialogRouter.shared.openCompareWithWorktree(root: session.root,
+                                                                relativePath: change.path,
+                                                                commit: hash)
+                }
+                .disabled(change.change == .deleted)
                 Button("把此文件恢复到选中提交的版本") {
                     pendingRestore = (change.path, hash)
                 }

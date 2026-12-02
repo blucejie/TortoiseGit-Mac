@@ -221,6 +221,11 @@ public actor GitRepository {
         case commitFile(String, String)
         /// 两个提交之间的对比（older → newer 方向，语义为「这段时间引入了什么」）
         case range(String, String)
+        /// 某提交里的文件 vs 当前工作区（含暂存与未暂存改动）。
+        ///
+        /// 注意与 `.commitFile` 的区别：那个是「该提交相对其父提交改了什么」（`git show`），
+        /// 这个是「该提交里的内容 vs 磁盘上的现状」（`git diff <hash> -- <path>`）。
+        case commitVsWorktree(String)
     }
 
     /// 标准上下文行数（git 默认值）。补丁、导出等「只要改动」的场景用它。
@@ -241,6 +246,23 @@ public actor GitRepository {
                      path: String? = nil,
                      options: DiffOptions = .default,
                      contextLines: Int = GitRepository.standardContextLines) async throws -> UnifiedDiff {
+        let args = Self.diffArguments(mode: mode, path: path,
+                                      options: options, contextLines: contextLines)
+        let result = try await executor.run(args, in: root, timeout: 120)
+        guard result.exitCode == 0 else {
+            throw GitError.nonZeroExit(result.exitCode, result.stderr)
+        }
+        return UnifiedDiffParser.parse(result.stdoutText, duration: result.duration)
+    }
+
+    /// 拼出 diff 命令参数。
+    ///
+    /// 抽成纯函数是为了能在单测里核对参数顺序（`-U<n>` 的位置、路径是否重复追加），
+    /// 这类错误在 UI 上只表现为"结果为空"，很难看出来。
+    public static func diffArguments(mode: DiffMode,
+                                     path: String?,
+                                     options: DiffOptions,
+                                     contextLines: Int) -> [String] {
         let context = "-U\(contextLines)"
         var args = ["--no-optional-locks", "-c", "core.quotepath=false", "diff",
                     "--no-color", "--no-ext-diff", context, "--find-renames"]
@@ -254,6 +276,8 @@ public actor GitRepository {
             args.append("--cached")
         case .worktreeVsHead:
             args.append("HEAD")
+        case .commitVsWorktree(let hash):
+            args.append(hash)
         case .commit(let hash):
             args = ["--no-optional-locks", "-c", "core.quotepath=false", "show",
                     "--no-color", "--no-ext-diff", "--format=", context,
@@ -272,12 +296,7 @@ public actor GitRepository {
         }
 
         if let path, acceptsPathArgument { args += ["--", path] }
-
-        let result = try await executor.run(args, in: root, timeout: 120)
-        guard result.exitCode == 0 else {
-            throw GitError.nonZeroExit(result.exitCode, result.stderr)
-        }
-        return UnifiedDiffParser.parse(result.stdoutText, duration: result.duration)
+        return args
     }
 
     /// 未跟踪文件没有 `git diff` 结果，用 `--no-index` 对着 /dev/null 造一份。

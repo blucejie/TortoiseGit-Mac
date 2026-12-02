@@ -280,6 +280,20 @@ struct RepoBrowserView: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             Task { await session.enter(entry) }
         })
+        .contextMenu {
+            if !entry.isDirectory, !entry.isSubmodule {
+                Button("与工作区比较") {
+                    let revision = session.commit?.hash ?? session.revision
+                    DialogRouter.shared.openCompareWithWorktree(root: session.root,
+                                                                relativePath: entry.path,
+                                                                commit: revision)
+                }
+                Button("复制路径") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(entry.path, forType: .string)
+                }
+            }
+        }
     }
 
     private func iconName(_ entry: TreeEntry) -> String {

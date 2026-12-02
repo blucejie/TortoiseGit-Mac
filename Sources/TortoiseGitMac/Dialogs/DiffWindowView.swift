@@ -3,105 +3,14 @@ import SwiftUI
 import TGitCore
 import TGitKit
 
-/// 独立差异窗口：从右键菜单「与上一版本比较」等直接打开，不经过日志窗口。
+/// 独立差异窗口：三种比较目标共用（工作区↔HEAD / 工作区↔上一版本 / 提交↔工作区）。
 ///
-/// `.diff` / `.diffPrevious` 走 TortoiseGitMerge 式双栏视图（`.merge`），
-/// `.unified`（显示原始补丁）保留旧的单列视图（`.rawPatch`）。
-@MainActor
-final class DiffSession: ObservableObject {
-    enum Style {
-        /// 双栏对照（默认）
-        case merge
-        /// 原始补丁（统一格式单列）
-        case rawPatch
-    }
-
-    let root: URL
-    let relativePaths: [String]
-    let style: Style
-    @Published private(set) var diff: UnifiedDiff = .empty
-    @Published private(set) var isLoading = false
-    @Published private(set) var errorText: String?
-    @Published var mode: Mode = .worktree
-    let mergeState = DiffMergeState()
-
-    enum Mode: String, CaseIterable, Identifiable {
-        case worktree = "工作区 vs 上次提交"
-        case staged = "暂存区 vs 上次提交"
-        var id: String { rawValue }
-    }
-
-    private let repository: GitRepository
-    /// 上次跑 git 时用的选项参数，用来判断选项变化要不要重跑 git
-    private var lastGitArguments: [String] = []
-
-    init(root: URL, repository: GitRepository, relativePaths: [String], style: Style = .merge) {
-        self.root = root
-        self.repository = repository
-        self.relativePaths = relativePaths
-        self.style = style
-    }
-
-    var title: String {
-        if relativePaths.count == 1 { return relativePaths[0] }
-        return "\(root.lastPathComponent)（\(relativePaths.count) 个文件）"
-    }
-
-    func load() async {
-        isLoading = true
-        errorText = nil
-        // 双栏视图要铺满整个文件；「原始补丁」只要改动行，保持 -U3 的原生形态
-        let contextLines = style == .merge
-            ? GitRepository.fullContextLines
-            : GitRepository.standardContextLines
-        do {
-            let gitMode: GitRepository.DiffMode = mode == .worktree ? .worktreeVsHead : .indexVsHead
-            if relativePaths.count == 1 {
-                let path = relativePaths[0]
-                let absolute = root.appendingPathComponent(path).path
-                let exists = FileManager.default.fileExists(atPath: absolute)
-                if !exists && mode == .worktree {
-                    diff = .empty
-                    errorText = "文件已从磁盘删除，无法显示逐行差异"
-                } else {
-                    diff = try await repository.diff(mode: gitMode, path: path,
-                                                     options: mergeState.options,
-                                                     contextLines: contextLines)
-                }
-            } else {
-                var merged: [FileDiff] = []
-                var duration: TimeInterval = 0
-                for path in relativePaths {
-                    let part = try await repository.diff(mode: gitMode, path: path,
-                                                         options: mergeState.options,
-                                                         contextLines: contextLines)
-                    merged.append(contentsOf: part.files)
-                    duration += part.duration
-                }
-                diff = UnifiedDiff(files: merged, rawText: "", duration: duration)
-            }
-            mergeState.bindAndKeep(diff)
-            lastGitArguments = mergeState.options.gitArguments
-        } catch {
-            errorText = String(describing: error)
-        }
-        isLoading = false
-    }
-
-    /// 工具栏选项变化：git 参数变了就重跑 git，否则只重算词级高亮。
-    func optionsChanged(_ options: DiffOptions) {
-        if options.gitArguments != lastGitArguments {
-            Task { await load() }
-        } else {
-            mergeState.rebindInline()
-        }
-    }
-}
-
+/// 会话模型见 `DiffSession`；本视图只负责布局与工具栏。
 struct DiffWindowView: View {
     @ObservedObject var session: DiffSession
     @ObservedObject var mergeState: DiffMergeState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.undoManager) private var undoManager
 
     init(session: DiffSession) {
         self.session = session
@@ -120,22 +29,25 @@ struct DiffWindowView: View {
 
                 Spacer()
 
-                Picker("", selection: $session.mode) {
-                    ForEach(DiffSession.Mode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
+                // 「暂存区 vs HEAD」只对工作区比较有意义，其余目标左侧是固定版本
+                if session.showsModePicker {
+                    Picker("", selection: $session.mode) {
+                        ForEach(DiffSession.Mode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
                     }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 240)
-                .onChange(of: session.mode) { _, _ in
-                    Task { await session.load() }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 240)
+                    .onChange(of: session.mode) { _, _ in
+                        Task { await session.load() }
+                    }
                 }
 
                 if session.style == .merge {
-                    DiffToolbarView(state: mergeState) { options in
-                        session.optionsChanged(options)
-                    }
+                    DiffToolbarView(state: mergeState,
+                                    onChange: { options in session.optionsChanged(options) },
+                                    editing: editingControls)
                 }
 
                 if session.isLoading {
@@ -158,6 +70,21 @@ struct DiffWindowView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .textBackgroundColor))
             } else {
+                if let notice = session.noticeText {
+                    HStack(spacing: 6) {
+                        Image(systemName: "info.circle")
+                        Text(notice)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Color(nsColor: .controlBackgroundColor))
+                    Divider()
+                }
                 mainContent
             }
 
@@ -174,7 +101,35 @@ struct DiffWindowView: View {
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
+                if session.hasUnsavedChanges {
+                    Text("● 未保存")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.orange)
+                }
+                if let notice = session.editingNotice {
+                    Text(notice)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Spacer()
+
+                if session.allowsWorktreeEditing && session.style == .merge {
+                    Button("还原") {
+                        Task { await session.revertCurrentFileEdits() }
+                    }
+                    .disabled(!session.hasUnsavedChanges)
+                    .help("放弃未保存的修改，从磁盘重新读取")
+
+                    Button("保存") {
+                        Task { await session.saveCurrentFile() }
+                    }
+                    .keyboardShortcut("s", modifiers: .command)
+                    .disabled(!session.hasUnsavedChanges || session.savingPath != nil)
+                    .help("保存当前文件（⌘S）")
+                }
+
                 Button("关闭") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
@@ -184,7 +139,44 @@ struct DiffWindowView: View {
             .background(.bar)
         }
         .frame(minWidth: 820, minHeight: 560)
+        .background(WindowReader { session.hostWindow = $0 })
         .task { await session.load() }
+        .onAppear { session.undoManager = undoManager }
+        .onChange(of: undoManager) { _, manager in session.undoManager = manager }
+        .onChange(of: mergeState.selectedFileID) { _, _ in session.fileSelectionChanged() }
+        .alert("文件已被其他程序修改", isPresented: conflictBinding) {
+            Button("覆盖保存") { Task { await session.saveCurrentFile(force: true) } }
+            Button("重新加载") { Task { await session.revertCurrentFileEdits() } }
+            Button("取消", role: .cancel) { session.externalConflictPath = nil }
+        } message: {
+            Text("保存前发现磁盘上的内容已经变了。覆盖会丢掉别的程序的修改；重新加载则放弃这里的编辑。")
+        }
+        .alert("无法编辑", isPresented: editingNoticeBinding) {
+            Button("知道了") { session.clearEditingError() }
+        } message: {
+            Text(session.editingError ?? "")
+        }
+    }
+
+    private var editingControls: DiffToolbarView.EditingControls? {
+        guard session.style == .merge else { return nil }
+        return DiffToolbarView.EditingControls(
+            isEnabled: session.isEditingEnabled,
+            canEdit: session.canEditCurrentFile,
+            onToggleEdit: { session.toggleEditing() },
+            onToggleWholeFile: { session.toggleWholeFileEditing() },
+            onRefresh: { Task { await session.load() } }
+        )
+    }
+
+    private var conflictBinding: Binding<Bool> {
+        Binding(get: { session.externalConflictPath != nil },
+                set: { if !$0 { session.externalConflictPath = nil } })
+    }
+
+    private var editingNoticeBinding: Binding<Bool> {
+        Binding(get: { session.editingError != nil },
+                set: { if !$0 { session.clearEditingError() } })
     }
 
     @ViewBuilder
@@ -193,6 +185,8 @@ struct DiffWindowView: View {
             // 「显示原始补丁」：保留旧的单列统一格式渲染
             DiffRenderedView(diff: session.diff,
                              emptyText: session.isLoading ? "读取中…" : "没有差异")
+        } else if session.isWholeFileEditing {
+            DiffWholeFileEditorView(session: session)
         } else if session.mergeState.sideBySide.files.count > 1 {
             // 多文件：左侧文件列表 + 右侧双栏（TortoiseGitMerge 布局）
             HSplitView {
@@ -204,13 +198,30 @@ struct DiffWindowView: View {
 
                 DiffMergeView(state: mergeState,
                               emptyText: session.isLoading ? "读取中…" : "没有差异",
-                              isLoading: session.isLoading)
+                              isLoading: session.isLoading,
+                              inlineEdit: session.inlineEditContext)
             }
         } else {
             DiffMergeView(state: mergeState,
                           emptyText: session.isLoading ? "读取中…" : "没有差异",
-                          isLoading: session.isLoading)
+                          isLoading: session.isLoading,
+                          inlineEdit: session.inlineEditContext)
         }
+    }
+}
+
+/// 拿到 SwiftUI 视图所在的 NSWindow（"保存并关闭"需要它来关窗）。
+private struct WindowReader: NSViewRepresentable {
+    var onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { onWindow(view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { onWindow(nsView.window) }
     }
 }
 
@@ -259,6 +270,7 @@ enum FeatureNaming {
         switch verb {
         case .log: return "日志"
         case .diff, .diffPrevious, .unified: return "差异"
+        case .compareWithWorktree: return "与工作区比较"
         case .blame: return "追溯（Blame）"
         case .revisionGraph: return "版本图"
         case .repoBrowser: return "仓库浏览器"

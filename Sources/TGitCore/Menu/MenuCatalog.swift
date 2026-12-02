@@ -12,6 +12,8 @@ public enum MenuScope: Sendable {
     case requiresSelection
     /// 仅单选
     case singleSelectionOnly
+    /// 多选，且选中的全是文件（目录不参与文件级比较）
+    case multiFileSelection
 }
 
 public struct MenuEntry: Sendable {
@@ -53,6 +55,9 @@ public enum MenuCatalog {
     public static let groups: [MenuGroup] = [
         MenuGroup(title: "查看", entries: [
             MenuEntry(.log, "显示日志"),
+            // Windows TortoiseGit 的「Diff」= 工作区 vs HEAD；多选时开多文件差异窗口
+            MenuEntry(.diff, "差异（Diff）", scope: .multiFileSelection),
+            // 「与上一版本比较」= 工作区 vs 该文件的上一版本（最后一次提交的父版本）
             MenuEntry(.diffPrevious, "与上一版本比较", scope: .singleSelectionOnly),
             MenuEntry(.unified, "显示原始补丁（统一格式）", scope: .singleSelectionOnly),
             MenuEntry(.blame, "Blame（逐行归属）", scope: .singleSelectionOnly),

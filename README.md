@@ -57,7 +57,7 @@ FinderSync 扩展（沙盒）             主 App（不沙盒）
 | --- | --- |
 | `commit` | 提交（分组勾选、自动暂存、修补上次提交） |
 | `log` / `revisiongraph` | 日志 / 版本图（泳道算法绘制） |
-| `diff` / `diffprev` / `unified` | 差异（内置统一差异渲染） |
+| `diff` / `diffprev` / `unified` | 差异（内置统一差异渲染；右栏可直接改工作树文件并保存） |
 | `blame` | 逐行归属（按作者着色、可过滤） |
 | `reflog` | 引用日志（可重置到任意记录） |
 | `repobrowser` | 仓库浏览器（任意提交的树 + 文件预览 + 导出） |
