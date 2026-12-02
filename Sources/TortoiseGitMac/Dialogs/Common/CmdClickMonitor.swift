@@ -100,7 +100,7 @@ final class CmdClickMonitor {
         let eventFlags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let globalFlags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let hasCmd = eventFlags.contains(.command) || globalFlags.contains(.command) || cmdHeld
-        ClickDiag.write("mouseDown winMatch=\(event.window === attachedWindow) cmd=\(hasCmd) eventFlags=0x\(String(eventFlags.rawValue, radix: 16)) globalFlags=0x\(String(globalFlags.rawValue, radix: 16)) cmdHeld=\(cmdHeld) pt=\(event.locationInWindow)")
+        if !hasCmd { return event } // 普通/右键/滚轮事件不落盘，避免诊断文件膨胀
 
         guard event.window === attachedWindow,
               hasCmd
