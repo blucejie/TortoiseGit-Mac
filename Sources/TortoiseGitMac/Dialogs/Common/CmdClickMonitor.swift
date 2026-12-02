@@ -41,6 +41,7 @@ final class CmdClickMonitor {
                 self.intercept(event)
             }
         }
+        clickLog.notice("CmdClickMonitor attached to \(String(describing: window?.frame), privacy: .public)")
     }
 
     deinit {
@@ -65,8 +66,9 @@ final class CmdClickMonitor {
         let inContent = contentView.convert(event.locationInWindow, from: nil)
         let point = CGPoint(x: inContent.x,
                             y: contentView.bounds.height - inContent.y)
+        clickLog.notice("CmdClickMonitor ⌘-click at \(String(describing: point), privacy: .public), frames=\(self.frames.count, privacy: .public)")
         for (hash, frame) in frames where frame.contains(point) {
-            clickLog.info("CmdClickMonitor hit row \(hash.prefix(8), privacy: .public)")
+            clickLog.notice("CmdClickMonitor hit row \(hash.prefix(8), privacy: .public)")
             onCmdClick?(hash)
             return nil
         }
