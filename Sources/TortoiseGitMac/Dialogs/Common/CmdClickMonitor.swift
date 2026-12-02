@@ -3,7 +3,7 @@ import SwiftUI
 import Foundation
 
 /// 文件诊断日志：统一日志库在受限环境读不到，直接落盘到 /tmp 便于排查。
-private enum ClickDiag {
+enum ClickDiag {
     static let url = URL(fileURLWithPath: "/tmp/tgit-cmdclick-debug.log")
 
     static func write(_ text: String) {

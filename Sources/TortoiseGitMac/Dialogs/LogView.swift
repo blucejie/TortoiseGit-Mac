@@ -132,9 +132,11 @@ final class LogSession: ObservableObject {
 
     /// ⌘ 点击（或右键菜单）：进入/切换/退出对比
     func toggleComparison(with commit: CommitEntry) async {
-        switch CommitComparison.plan(comparisonHash: comparisonHash,
-                                     selectedHash: selectedHash,
-                                     target: commit.hash) {
+        let plan = CommitComparison.plan(comparisonHash: comparisonHash,
+                                         selectedHash: selectedHash,
+                                         target: commit.hash)
+        ClickDiag.write("toggleComparison target=\(commit.hash.prefix(8)) selected=\(selectedHash?.prefix(8) ?? "nil") comparison=\(comparisonHash?.prefix(8) ?? "nil") plan=\(plan)")
+        switch plan {
         case .exit:
             await exitComparison()
         case .alreadyPrimary:
@@ -354,7 +356,11 @@ struct LogView: View {
         }
         .onAppear {
             cmdMonitor.onCmdClick = { hash in
-                guard let commit = session.visibleCommits.first(where: { $0.hash == hash }) else { return }
+                ClickDiag.write("LogView onCmdClick hash=\(hash.prefix(8))")
+                guard let commit = session.visibleCommits.first(where: { $0.hash == hash }) else {
+                    ClickDiag.write("LogView onCmdClick hash 不在 visibleCommits 中")
+                    return
+                }
                 Task { await session.toggleComparison(with: commit) }
             }
         }
