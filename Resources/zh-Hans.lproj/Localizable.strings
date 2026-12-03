@@ -42,3 +42,5 @@
 "workbench.action.graph" = "版本图";
 "workbench.action.reveal" = "在 Finder 中打开";
 "workbench.action.rescan" = "重新扫描这个仓库";
+"workbench.reveal.context" = "在 Finder 中显示";
+"workbench.copyPath" = "拷贝路径";

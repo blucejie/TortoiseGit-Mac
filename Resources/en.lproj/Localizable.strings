@@ -42,3 +42,5 @@
 "workbench.action.graph" = "Revision Graph";
 "workbench.action.reveal" = "Reveal in Finder";
 "workbench.action.rescan" = "Rescan this repository";
+"workbench.reveal.context" = "Reveal in Finder";
+"workbench.copyPath" = "Copy Path";

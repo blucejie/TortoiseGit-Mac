@@ -157,6 +157,16 @@ private struct MenuBarPanel: View {
         }
         .buttonStyle(.plain)
         .help(repo.root)
+        .contextMenu {
+            Button(L10n.t("workbench.reveal.context", "在 Finder 中显示")) {
+                openFolderInFinder(repo.root)
+            }
+            Button(L10n.t("workbench.copyPath", "拷贝路径")) {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(repo.root, forType: .string)
+            }
+        }
     }
 
     private var footer: some View {

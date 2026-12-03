@@ -229,6 +229,16 @@ struct WorkbenchView: View {
         }
         .padding(.vertical, 2)
         .help(repo.root)
+        .contextMenu {
+            Button(L10n.t("workbench.reveal.context", "在 Finder 中显示")) {
+                openFolderInFinder(repo.root)
+            }
+            Button(L10n.t("workbench.copyPath", "拷贝路径")) {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(repo.root, forType: .string)
+            }
+        }
     }
 
     // MARK: 详情
@@ -374,9 +384,9 @@ struct RepoDetailView: View {
             .help(L10n.t("workbench.ignored.help", "显示 .gitignore 命中的文件"))
 
             Button {
-                NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: repo.root)
+                openFolderInFinder(repo.root)
             } label: {
-                Image(systemName: "finder")
+                Label(L10n.t("workbench.action.reveal", "在 Finder 中打开"), systemImage: "finder")
             }
             .help(L10n.t("workbench.action.reveal", "在 Finder 中打开"))
             .accessibilityLabel(L10n.t("workbench.action.reveal", "在 Finder 中打开"))

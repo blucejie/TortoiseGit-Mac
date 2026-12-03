@@ -299,6 +299,14 @@ func revealInFinder(_ path: String) {
     NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: (path as NSString).deletingLastPathComponent)
 }
 
+/// 打开一个目录的 Finder 窗口，不选中任何条目。
+///
+/// 仓库根目录用这个而不是 `revealInFinder`：后者的效果是在父目录里选中仓库，
+/// 仓库一般放在很深的路径下，用户看到的是父目录而不是仓库本身。
+func openFolderInFinder(_ path: String) {
+    NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
+}
+
 /// 会改仓库的对话框的公共基类：忙碌状态 + 输出日志 + 结果提示。
 ///
 /// 用继承而不是把 ActionSession 塞进每个 session：SwiftUI 不会因为子对象
