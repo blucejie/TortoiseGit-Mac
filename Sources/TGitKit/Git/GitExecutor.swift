@@ -108,7 +108,10 @@ public actor GitExecutor {
     }
 
     /// `git status --porcelain=v2` 专用入口，带上解析所需的全局参数。
-    public func status(in repository: URL, includeIgnored: Bool, untrackedAll: Bool = true) async throws -> GitResult {
+    public func status(in repository: URL,
+                       includeIgnored: Bool,
+                       untrackedAll: Bool = true,
+                       paths: [String] = []) async throws -> GitResult {
         // --ignore-submodules=none：TortoiseGit 会把"子模块内容有改动"单独标出来，
         // 默认的 dirty 会把它吞掉，角标就少了 external 这一种。
         var args = ["--no-optional-locks", "-c", "core.quotepath=false", "status",
@@ -116,6 +119,11 @@ public actor GitExecutor {
                     "--ignore-submodules=none"]
         args.append(untrackedAll ? "--untracked-files=all" : "--untracked-files=normal")
         if includeIgnored { args.append("--ignored=matching") }
+        // 路径限制必须放在所有选项之后（`--` 之后一律按 pathspec 解释）
+        if !paths.isEmpty {
+            args.append("--")
+            args.append(contentsOf: paths)
+        }
         return try await runRaw(args, in: repository, timeout: 120, extraEnvironment: [:])
     }
 

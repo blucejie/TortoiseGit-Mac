@@ -496,7 +496,7 @@ struct RepoDetailView: View {
                 Text("·")
                     .font(TGType.font(9.5, design: .monospaced))
                     .foregroundStyle(.quaternary)
-                Text("扫描 \(Int(status.generatedAt.timeIntervalSinceNow * -1)) 秒前 · git \(Int(status.duration * 1000))ms")
+                Text("扫描 \(Int(status.generatedAt.timeIntervalSinceNow * -1)) 秒前 · \(status.isIncremental ? "增量" : "全量") git \(Int(status.duration * 1000))ms")
                     .font(TGType.font(9.5, design: .monospaced))
                     .foregroundStyle(.tertiary)
             } else {

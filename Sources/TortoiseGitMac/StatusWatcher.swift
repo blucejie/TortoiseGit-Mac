@@ -11,9 +11,14 @@ import TGitKit
 final class RepoStatusWatcher {
     private var stream: FSEventStreamRef?
     private let path: String
-    private let onEvent: () -> Void
+    /// 事件涉及的绝对路径。`nil` 表示「说不清改了什么」——事件被合并/丢弃过，
+    /// 调用方只能按全量处理。
+    private let onEvent: ([String]?) -> Void
 
-    init(path: String, onEvent: @escaping () -> Void) {
+    /// 一次给太多路径不值得拼命令行，超过这个数就退回全量扫描。
+    static let pathLimit = 256
+
+    init(path: String, onEvent: @escaping ([String]?) -> Void) {
         self.path = path
         self.onEvent = onEvent
     }
@@ -29,13 +34,40 @@ final class RepoStatusWatcher {
         )
 
         // 延迟 0.25s：合并短时间内的密集写入，避免一次保存触发十几次 git status。
-        // 不用 kFSEventStreamCreateFlagFileEvents：只关心"这个仓库有变动"，
-        // 不需要知道具体哪个文件变了（git status 会告诉我们）。
-        let flags = UInt32(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer)
+        // FileEvents 是「增量扫描」的前提：没有具体路径就只能整仓跑一遍。
+        let flags = UInt32(kFSEventStreamCreateFlagUseCFTypes
+                           | kFSEventStreamCreateFlagNoDefer
+                           | kFSEventStreamCreateFlagFileEvents)
 
-        let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+        let callback: FSEventStreamCallback = { _, info, count, eventPaths, eventFlags, _ in
             guard let info else { return }
-            Unmanaged<RepoStatusWatcher>.fromOpaque(info).takeUnretainedValue().onEvent()
+            let watcher = Unmanaged<RepoStatusWatcher>.fromOpaque(info).takeUnretainedValue()
+
+            // 内核丢过事件、或要求重扫子目录：路径不完整，只能全量
+            for index in 0..<count {
+                let flag = eventFlags[index]
+                let mustRescan = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs)
+                    | FSEventStreamEventFlags(kFSEventStreamEventFlagUserDropped)
+                    | FSEventStreamEventFlags(kFSEventStreamEventFlagKernelDropped)
+                if flag & mustRescan != 0 {
+                    watcher.onEvent(nil)
+                    return
+                }
+            }
+
+            guard count <= RepoStatusWatcher.pathLimit else {
+                watcher.onEvent(nil)
+                return
+            }
+
+            let paths = unsafeBitCast(eventPaths, to: CFArray.self)
+            var changed: [String] = []
+            changed.reserveCapacity(count)
+            for index in 0..<count {
+                guard let raw = CFArrayGetValueAtIndex(paths, index) else { continue }
+                changed.append(unsafeBitCast(raw, to: CFString.self) as String)
+            }
+            watcher.onEvent(changed)
         }
 
         guard let stream = FSEventStreamCreate(
@@ -74,7 +106,13 @@ final class StatusCoordinator {
     private var watchers: [String: RepoStatusWatcher] = [:]
     private var debounceTasks: [String: Task<Void, Never>] = [:]
     private var isScanning: Set<String> = []
-    private var pendingRescan: Set<String> = []
+    /// 扫描期间又来的事件：路径攒起来，扫完再补一次增量
+    private var pendingPaths: [String: Set<String>] = [:]
+    /// 攒的事件里有「说不清改了什么」的那一类，补扫时只能全量
+    private var pendingFullRescan: Set<String> = []
+    /// 节流窗口内攒起来的变更路径
+    private var bufferedPaths: [String: Set<String>] = [:]
+    private var bufferedFull: Set<String> = []
 
     /// 每个仓库最近一次扫描摘要，供 UI 显示
     private(set) var summaries: [String: String] = [:]
@@ -103,12 +141,14 @@ final class StatusCoordinator {
             watchers[path] = nil
             debounceTasks[path]?.cancel()
             debounceTasks[path] = nil
+            bufferedPaths[path] = nil
+            bufferedFull.remove(path)
             summaries[path] = nil
         }
 
         for path in wanted where watchers[path] == nil {
-            let watcher = RepoStatusWatcher(path: path) { [weak self] in
-                Task { @MainActor in self?.scheduleRescan(path: path) }
+            let watcher = RepoStatusWatcher(path: path) { [weak self] changed in
+                Task { @MainActor in self?.scheduleRescan(path: path, changed: changed) }
             }
             watcher.start()
             watchers[path] = watcher
@@ -122,14 +162,24 @@ final class StatusCoordinator {
 
     // MARK: - 扫描
 
-    private func scheduleRescan(path: String) {
+    /// `changed` 为 nil：事件路径不完整（被合并/丢弃），只能全量。
+    private func scheduleRescan(path: String, changed: [String]?) {
+        if let changed, !changed.isEmpty {
+            bufferedPaths[path, default: []].formUnion(changed)
+        } else {
+            bufferedFull.insert(path)
+        }
+
         debounceTasks[path]?.cancel()
         debounceTasks[path] = Task { [weak self] in
             // 节流时长可由用户调整：大仓库里体感差别很大（设置 → 通用 → 扫描节流）
             let delay = UInt64(AppPreferences.scanDebounce * 1_000_000_000)
             try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled else { return }
-            self?.rescan(path: path)
+            guard let self else { return }
+            let paths = self.bufferedPaths.removeValue(forKey: path) ?? []
+            let full = self.bufferedFull.remove(path) != nil
+            self.rescan(path: path, changed: Array(paths), full: full)
         }
     }
 
@@ -137,19 +187,38 @@ final class StatusCoordinator {
         for path in watchers.keys { rescan(path: path, force: force) }
     }
 
-    func rescan(path: String, force: Bool = false) {
+    func rescan(path: String, force: Bool = false, changed: [String] = [], full: Bool = false) {
         guard let engine else { return }
         if isScanning.contains(path) {
             // 正在扫的时候又来一次：记下来，扫完再补一次，避免丢更新
-            pendingRescan.insert(path)
+            pendingPaths[path, default: []].formUnion(changed)
+            if full || force { pendingFullRescan.insert(path) }
             return
+        }
+
+        let root = URL(fileURLWithPath: path, isDirectory: true)
+        let base = lastStatus[path]
+        // 全量时 scope 为空，`base` 也不参与合并
+        var scope: [String] = []
+        if !force, !full {
+            switch StatusScanScope.decide(changedPaths: changed, root: path, base: base) {
+            case .full:
+                break
+            case .partial(let paths):
+                scope = paths
+            case .nothing:
+                // 忽略目录里的动静，连 git 都不用跑
+                return
+            }
         }
         isScanning.insert(path)
 
-        let root = URL(fileURLWithPath: path, isDirectory: true)
         Task { [weak self] in
             do {
-                let status = try await engine.scan(root: root, includeIgnored: true)
+                let status = try await engine.scan(root: root,
+                                                   includeIgnored: true,
+                                                   paths: scope,
+                                                   base: scope.isEmpty ? nil : base)
                 await MainActor.run {
                     self?.publish(status)
                 }
@@ -168,8 +237,10 @@ final class StatusCoordinator {
     private func finish(path: String) {
         isScanning.remove(path)
         onChange?()
-        if pendingRescan.remove(path) != nil {
-            rescan(path: path)
+        let pending = pendingPaths.removeValue(forKey: path) ?? []
+        let pendingFull = pendingFullRescan.remove(path) != nil
+        if pendingFull || !pending.isEmpty {
+            rescan(path: path, changed: Array(pending), full: pendingFull)
         }
     }
 
@@ -185,8 +256,9 @@ final class StatusCoordinator {
             let files = status.fileStates.count
             let dirs = status.directoryStates.count
             let ms = Int(status.duration * 1000)
-            summaries[rootPath] = "\(files) 文件 + \(dirs) 目录 · git \(ms)ms · 索引 \(url.lastPathComponent)"
-            log?("已刷新区块 \(rootPath)：\(files) 文件、\(dirs) 目录，git \(ms)ms", false)
+            let mode = status.isIncremental ? "增量" : "全量"
+            summaries[rootPath] = "\(files) 文件 + \(dirs) 目录 · \(mode) · git \(ms)ms · 索引 \(url.lastPathComponent)"
+            log?("已刷新区块 \(rootPath)：\(files) 文件、\(dirs) 目录，\(mode) git \(ms)ms", false)
         } catch {
             log?("写索引失败 \(rootPath)：\(error)", true)
         }

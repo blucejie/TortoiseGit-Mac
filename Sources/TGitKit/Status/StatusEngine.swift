@@ -18,6 +18,8 @@ public struct RepoStatus: Sendable {
     public let upstream: String?
     public let ahead: Int
     public let behind: Int
+    /// 本次是否只扫了事件涉及的路径（增量）。诊断用，不影响状态本身的含义。
+    public let isIncremental: Bool
 
     public var totalEntries: Int { fileStates.count + directoryStates.count }
 
@@ -37,7 +39,8 @@ public struct RepoStatus: Sendable {
                 branch: String? = nil,
                 upstream: String? = nil,
                 ahead: Int = 0,
-                behind: Int = 0) {
+                behind: Int = 0,
+                isIncremental: Bool = false) {
         self.root = root
         self.fileStates = fileStates
         self.directoryStates = directoryStates
@@ -48,6 +51,7 @@ public struct RepoStatus: Sendable {
         self.upstream = upstream
         self.ahead = ahead
         self.behind = behind
+        self.isIncremental = isIncremental
     }
 }
 
@@ -62,17 +66,34 @@ public actor StatusEngine {
         self.executor = executor
     }
 
+    /// 扫一次仓库。
+    ///
+    /// `paths` 为空时是全量扫描。非空时只问 git 这些路径（FSEvents 报过来的那几个），
+    /// 把结果合并进 `base`（上一次的全量结果）—— 这是大仓库不被一次保存拖住的关键。
     public func scan(root: URL,
                      includeIgnored: Bool = true,
-                     untrackedAll: Bool = true) async throws -> RepoStatus {
+                     untrackedAll: Bool = true,
+                     paths: [String] = [],
+                     base: RepoStatus? = nil) async throws -> RepoStatus {
         let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
-        let result = try await executor.status(in: root, includeIgnored: includeIgnored, untrackedAll: untrackedAll)
+        let relative = paths.compactMap { Self.relativePath($0, rootPath: rootPath) }
+        let incremental = !relative.isEmpty && base != nil
+
+        let result = try await executor.status(in: root,
+                                               includeIgnored: includeIgnored,
+                                               untrackedAll: untrackedAll,
+                                               paths: relative)
 
         guard result.exitCode == 0 else {
             throw GitError.nonZeroExit(result.exitCode, result.stderr)
         }
 
-        let parsed = Self.parse(porcelainV2: result.stdout, rootPath: rootPath)
+        var parsed = Self.parse(porcelainV2: result.stdout, rootPath: rootPath)
+        if incremental, let base {
+            parsed = Self.merge(fileStates: base.fileStates,
+                                partial: parsed,
+                                replacingPaths: paths)
+        }
         let directories = Self.aggregateDirectories(fileStates: parsed, rootPath: rootPath)
         let head = Self.parseBranchHeader(result.stdout)
 
@@ -82,17 +103,57 @@ public actor StatusEngine {
                           generatedAt: Date(),
                           duration: result.duration,
                           exitCode: result.exitCode,
-                          branch: head.branch,
-                          upstream: head.upstream,
-                          ahead: head.ahead,
-                          behind: head.behind)
+                          branch: head.sawHeader ? head.branch : base?.branch,
+                          upstream: head.sawHeader ? head.upstream : base?.upstream,
+                          ahead: head.sawHeader ? head.ahead : (base?.ahead ?? 0),
+                          behind: head.sawHeader ? head.behind : (base?.behind ?? 0),
+                          isIncremental: incremental)
+    }
+
+    /// 绝对路径 → 仓库相对路径。仓库根自身返回 nil（那是全量的意思）。
+    static func relativePath(_ absolute: String, rootPath: String) -> String? {
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard absolute.hasPrefix(prefix) else { return nil }
+        let rel = String(absolute.dropFirst(prefix.count))
+        return rel.isEmpty ? nil : rel
+    }
+
+    /// 把局部扫描结果并进上一次的全量结果。
+    ///
+    /// 覆盖范围内（路径本身及其子项）的旧条目先全部删掉：文件被改回干净、未跟踪文件被删掉，
+    /// 都只能靠「先删后填」表现出来，光靠 git 的输出是看不见"消失"的。
+    static func merge(fileStates: [String: OverlayState],
+                      partial: [String: OverlayState],
+                      replacingPaths paths: [String]) -> [String: OverlayState] {
+        guard !paths.isEmpty else { return fileStates }
+        let roots = Set(paths.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
+        var merged = fileStates
+        for path in fileStates.keys where isUnder(path, roots: roots) {
+            merged[path] = nil
+        }
+        for (path, state) in partial { merged[path] = state }
+        return merged
+    }
+
+    /// 路径本身或某一级父目录落在覆盖范围里。
+    private static func isUnder(_ path: String, roots: Set<String>) -> Bool {
+        if roots.contains(path) { return true }
+        var parent = (path as NSString).deletingLastPathComponent
+        while parent.count > 1 {
+            if roots.contains(parent) { return true }
+            let next = (parent as NSString).deletingLastPathComponent
+            if next == parent { break }
+            parent = next
+        }
+        return false
     }
 
     /// 从同一份 porcelain v2 输出里取分支信息（`--branch` 已由 GitExecutor 打开）。
     ///
     /// 与 `StatusSnapshotParser` 的分支解析保持同一套规则，但这里只切 `#` 开头的头记录，
     /// 不重复解析文件条目——扫描路径对文件状态已经解析过一遍了。
-    static func parseBranchHeader(_ data: Data) -> (branch: String?, upstream: String?, ahead: Int, behind: Int) {
+    static func parseBranchHeader(_ data: Data) -> (sawHeader: Bool, branch: String?, upstream: String?, ahead: Int, behind: Int) {
+        var sawHeader = false
         var branch: String?
         var upstream: String?
         var ahead = 0
@@ -103,6 +164,7 @@ public actor StatusEngine {
                 // 头记录一定排在文件记录之前，遇到第一条文件记录就可以收工
                 break
             }
+            sawHeader = true
             let body = String(decoding: chunk.dropFirst(2), as: UTF8.self)
             if body.hasPrefix("branch.head ") {
                 let name = String(body.dropFirst("branch.head ".count))
@@ -116,7 +178,7 @@ public actor StatusEngine {
                 }
             }
         }
-        return (branch, upstream, ahead, behind)
+        return (sawHeader, branch, upstream, ahead, behind)
     }
 
     /// `git rev-parse --show-toplevel`，用于把任意子目录归到仓库根。
