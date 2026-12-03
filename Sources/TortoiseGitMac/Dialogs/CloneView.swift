@@ -23,6 +23,8 @@ final class CloneSession: DialogSession {
         !url.trimmingCharacters(in: .whitespaces).isEmpty && destination != nil && !busy
     }
 
+    override var notificationContext: String? { destination?.lastPathComponent }
+
     /// 从 URL 推测目标目录名，填进保存面板。
     func suggestedName() -> String {
         var name = url.trimmingCharacters(in: .whitespaces)

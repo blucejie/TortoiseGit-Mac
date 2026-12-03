@@ -175,6 +175,8 @@ final class SyncSession: ObservableObject {
         guard !busy.isRunning else { return }
         busy = .running(label)
         log("▶ \(label)", error: false)
+        let startedAt = Date()
+        LongTaskNotifier.shared.prepare()
         do {
             let result = try await work()
             let combined = [result.stdoutText, result.stderr]
@@ -192,11 +194,19 @@ final class SyncSession: ObservableObject {
             }
             lastResult = (ok, ok ? "操作完成" : result.stderr)
             busy = .none
+            LongTaskNotifier.shared.finish(label: label, ok: ok,
+                                           detail: ok ? nil : result.stderr,
+                                           duration: Date().timeIntervalSince(startedAt),
+                                           context: displayName)
             await refresh()
         } catch {
             log("✘ \(error)", error: true)
             lastResult = (false, String(describing: error))
             busy = .none
+            LongTaskNotifier.shared.finish(label: label, ok: false,
+                                           detail: String(describing: error),
+                                           duration: Date().timeIntervalSince(startedAt),
+                                           context: displayName)
             await refresh()
         }
     }

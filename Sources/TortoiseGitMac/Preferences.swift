@@ -79,4 +79,19 @@ enum AppPreferences {
         }
         set { UserDefaults.standard.set(newValue, forKey: logPageSizeKey) }
     }
+
+    // MARK: - 长任务通知
+
+    /// 克隆 / 推送 / 拉取这类耗时操作，在窗口不在前台时发一条系统通知。
+    private static let notifyLongTasksKey = "tgit.notifyLongTasks"
+
+    static var notifyLongTasks: Bool {
+        get {
+            // 用 object(forKey:) 而不是 bool(forKey:)：后者把「没设过」也读成 false，
+            // 会让新装用户默认收不到通知。
+            guard UserDefaults.standard.object(forKey: notifyLongTasksKey) != nil else { return true }
+            return UserDefaults.standard.bool(forKey: notifyLongTasksKey)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: notifyLongTasksKey) }
+    }
 }

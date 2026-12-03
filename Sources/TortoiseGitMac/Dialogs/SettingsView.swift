@@ -269,6 +269,8 @@ struct SettingsView: View {
     @State private var textSize = TGType.textSize
     @State private var scanDebounce = AppPreferences.scanDebounce
     @State private var logPageSize = AppPreferences.logPageSize
+    @State private var notifyLongTasks = AppPreferences.notifyLongTasks
+    @ObservedObject private var notifier = LongTaskNotifier.shared
 
     private var generalPane: some View {
         ScrollView {
@@ -346,6 +348,31 @@ struct SettingsView: View {
 
                 Divider()
 
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("长任务完成时发系统通知", isOn: $notifyLongTasks)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                    Text("克隆、推送、拉取这类超过 3 秒的操作结束时，如果窗口不在最前面，发一条通知。")
+                        .font(TGType.font(10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if notifyLongTasks, notifier.status == .denied {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(TGType.font(9.5))
+                                .foregroundStyle(Palette.modifiedText)
+                            Text("系统里把这个 App 的通知关掉了，所以一条都不会显示。")
+                                .font(TGType.font(10.5))
+                                .foregroundStyle(Palette.modifiedText)
+                            Button("打开系统设置") { LongTaskNotifier.openSystemNotificationSettings() }
+                                .buttonStyle(.link)
+                                .font(TGType.font(10.5))
+                        }
+                    }
+                }
+
+                Divider()
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text("这些偏好存在本机 UserDefaults，跟随 TortoiseGit Mac，不影响仓库里的任何文件。")
                         .font(TGType.font(10.5))
@@ -360,6 +387,12 @@ struct SettingsView: View {
         .onChange(of: textSize) { _, value in TGType.textSize = value }
         .onChange(of: scanDebounce) { _, value in AppPreferences.scanDebounce = value }
         .onChange(of: logPageSize) { _, value in AppPreferences.logPageSize = value }
+        .onChange(of: notifyLongTasks) { _, value in
+            AppPreferences.notifyLongTasks = value
+            // 打开开关就顺手把授权问掉，别等任务跑完才弹框（那时人可能已经离开了）
+            if value { LongTaskNotifier.shared.prepare() }
+        }
+        .task { await notifier.refreshStatus() }
     }
 
     // MARK: - 差异

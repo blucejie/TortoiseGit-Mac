@@ -141,6 +141,29 @@ struct DialogNoticeBar: View {
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(tint.opacity(0.25)))
         .padding(.horizontal, 12)
         .padding(.top, 8)
+        .modifier(NoticeAppearAnimation())
+    }
+}
+
+/// 通知条出现时淡入 + 轻微下落。
+///
+/// 只动「出现」这一侧：消失由调用点的 `if let notice` 决定，八十处调用点各自包一层
+/// `withAnimation` 不划算。减弱动态效果打开时直接出现，不做位移。
+private struct NoticeAppearAnimation: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : -5)
+            .onAppear {
+                guard !reduceMotion else {
+                    shown = true
+                    return
+                }
+                withAnimation(.snappy(duration: 0.18)) { shown = true }
+            }
     }
 }
 
@@ -305,19 +328,30 @@ class DialogSession: ObservableObject {
         busy = true
         notice = nil
         log("▶ \(label)")
+        let startedAt = Date()
+        LongTaskNotifier.shared.prepare()
         do {
             if let text = try await work(), !text.isEmpty { log(text) }
             log("✓ 完成")
             busy = false
+            LongTaskNotifier.shared.finish(label: label, ok: true, detail: nil,
+                                           duration: Date().timeIntervalSince(startedAt),
+                                           context: notificationContext)
             return true
         } catch {
             let text = (error as? GitError)?.description ?? String(describing: error)
             notice = Message(text: "\(label)失败", detail: text, isError: true)
             log("! " + text)
             busy = false
+            LongTaskNotifier.shared.finish(label: label, ok: false, detail: text,
+                                           duration: Date().timeIntervalSince(startedAt),
+                                           context: notificationContext)
             return false
         }
     }
+
+    /// 通知正文里的对象名（仓库 / 目标目录），子类按需要覆盖。
+    var notificationContext: String? { nil }
 
     func succeed(_ text: String, detail: String? = nil) {
         notice = Message(text: text, detail: detail, isError: false)
