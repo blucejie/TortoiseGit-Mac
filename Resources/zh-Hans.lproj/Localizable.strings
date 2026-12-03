@@ -1,0 +1,44 @@
+/* 中文表。代码里的兜底文案与这里保持一致：
+   漏配时显示兜底，配错了会立刻在界面上暴露，而不是悄悄消失。 */
+
+"onboarding.title" = "三步用起来";
+"onboarding.subtitle" = "TortoiseGit 把 Git 装进 Finder：图标角标 + 右键菜单。";
+"onboarding.step1.title" = "打开 Finder 扩展";
+"onboarding.step1.detail" = "系统设置 → 通用 → 登录项与扩展 → 访达扩展，勾选 TortoiseGit。";
+"onboarding.step1.button" = "打开系统设置";
+"onboarding.step1.connected" = "扩展已连接";
+"onboarding.step1.waiting" = "扩展还没上报心跳";
+"onboarding.step2.title" = "添加一个仓库";
+"onboarding.step2.detail" = "只有登记过的目录，Finder 里才会显示角标与右键菜单。";
+"onboarding.step2.button" = "添加目录…";
+"onboarding.step2.demo" = "生成演示仓库";
+"onboarding.step3.title" = "在 Finder 里看效果";
+"onboarding.step3.detail" = "改一个文件，图标角标会变成红色感叹号；右键可以直接提交、看日志。";
+"onboarding.footnote" = "外观、字号、扫描节流都在设置里，随时能改。";
+
+"workbench.group.conflicted" = "冲突";
+"workbench.group.modified" = "已修改";
+"workbench.group.added" = "新增";
+"workbench.group.deleted" = "已删除";
+"workbench.group.unversioned" = "未跟踪";
+"workbench.group.ignored" = "已忽略";
+"workbench.sidebar.title" = "仓库";
+"workbench.sidebar.add" = "添加要显示角标的仓库目录";
+"workbench.sidebar.demo" = "生成一个包含九种状态的演示仓库";
+"workbench.sidebar.settings" = "设置";
+"workbench.sidebar.rescan" = "重新扫描全部仓库";
+"workbench.empty.title" = "还没有仓库";
+"workbench.empty.detail" = "添加一个 Git 仓库，Finder 里就会出现角标和右键菜单";
+"workbench.scanning.title" = "正在扫描…";
+"workbench.scanning.detail" = "首次打开仓库需要跑一次 git status";
+"workbench.clean.title" = "工作区干净";
+"workbench.clean.detail" = "没有需要提交的改动。改完文件回到这里会自动刷新。";
+"workbench.ignored.toggle" = "忽略项";
+"workbench.ignored.help" = "显示 .gitignore 命中的文件";
+"workbench.status.never" = "尚未扫描";
+"workbench.action.commit" = "提交…";
+"workbench.action.sync" = "同步…";
+"workbench.action.log" = "日志";
+"workbench.action.graph" = "版本图";
+"workbench.action.reveal" = "在 Finder 中打开";
+"workbench.action.rescan" = "重新扫描这个仓库";

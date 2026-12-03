@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help doctor build install release dmg icon verify test test-all demo clean
+.PHONY: help doctor build install release dmg icon verify test test-all demo l10n clean
 
 help:
 	@echo "TortoiseGit Mac"
@@ -16,6 +16,7 @@ help:
 	@echo "  make test       跑全部单元测试（不 fork 进程）"
 	@echo "  make test-all   跑单元测试 + 真实 git 集成测试"
 	@echo "  make demo       生成一个包含全部 git 状态的演示仓库"
+	@echo "  make l10n       本地化进度：已迁移 key、未迁移的中文字面量"
 	@echo "  make clean      清掉构建产物"
 	@echo ""
 	@echo "调试 CLI（不用启动 GUI）："
@@ -54,6 +55,9 @@ test:
 
 test-all:
 	@swift test --disable-sandbox --disable-swift-testing
+
+l10n:
+	@python3 scripts/localization-status.py
 
 demo:
 	@bash scripts/make-demo-repo.sh

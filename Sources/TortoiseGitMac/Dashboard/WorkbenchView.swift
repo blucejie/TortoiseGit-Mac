@@ -16,12 +16,12 @@ enum ChangeGroup: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .conflicted: return "冲突"
-        case .modified: return "已修改"
-        case .added: return "新增"
-        case .deleted: return "已删除"
-        case .unversioned: return "未跟踪"
-        case .ignored: return "已忽略"
+        case .conflicted: return L10n.t("workbench.group.conflicted", "冲突")
+        case .modified: return L10n.t("workbench.group.modified", "已修改")
+        case .added: return L10n.t("workbench.group.added", "新增")
+        case .deleted: return L10n.t("workbench.group.deleted", "已删除")
+        case .unversioned: return L10n.t("workbench.group.unversioned", "未跟踪")
+        case .ignored: return L10n.t("workbench.group.ignored", "已忽略")
         }
     }
 
@@ -120,7 +120,7 @@ struct WorkbenchView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Text("仓库")
+                Text(L10n.t("workbench.sidebar.title", "仓库"))
                     .font(TGType.font(11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text("\(overviews.count)")
@@ -134,8 +134,8 @@ struct WorkbenchView: View {
                         .font(TGType.font(10, weight: .semibold))
                 }
                 .buttonStyle(.borderless)
-                .help("添加要显示角标的仓库目录")
-                .accessibilityLabel("添加要显示角标的仓库目录")
+                .help(L10n.t("workbench.sidebar.add", "添加要显示角标的仓库目录"))
+                .accessibilityLabel(L10n.t("workbench.sidebar.add", "添加要显示角标的仓库目录"))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -167,23 +167,23 @@ struct WorkbenchView: View {
                 } label: {
                     Image(systemName: "wand.and.stars")
                 }
-                .help("生成一个包含九种状态的演示仓库")
-                .accessibilityLabel("生成一个包含九种状态的演示仓库")
+                .help(L10n.t("workbench.sidebar.demo", "生成一个包含九种状态的演示仓库"))
+                .accessibilityLabel(L10n.t("workbench.sidebar.demo", "生成一个包含九种状态的演示仓库"))
                 Button {
                     DialogRouter.shared.openGlobalSettings()
                 } label: {
                     Image(systemName: "gearshape")
                 }
-                .help("设置")
-                .accessibilityLabel("设置")
+                .help(L10n.t("workbench.sidebar.settings", "设置"))
+                .accessibilityLabel(L10n.t("workbench.sidebar.settings", "设置"))
                 Spacer()
                 Button {
                     model.refresh()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
-                .help("重新扫描全部仓库")
-                .accessibilityLabel("重新扫描全部仓库")
+                .help(L10n.t("workbench.sidebar.rescan", "重新扫描全部仓库"))
+                .accessibilityLabel(L10n.t("workbench.sidebar.rescan", "重新扫描全部仓库"))
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
@@ -272,8 +272,8 @@ struct RepoDetailView: View {
                 changeList(status)
             } else {
                 EmptyHint(icon: "clock.arrow.circlepath",
-                          text: "正在扫描…",
-                          detail: "首次打开仓库需要跑一次 git status")
+                          text: L10n.t("workbench.scanning.title", "正在扫描…"),
+                          detail: L10n.t("workbench.scanning.detail", "首次打开仓库需要跑一次 git status"))
             }
             Divider()
             statusBar
@@ -345,7 +345,7 @@ struct RepoDetailView: View {
             Button {
                 openDialog(.commit)
             } label: {
-                Label("提交…", systemImage: "checkmark.circle")
+                Label(L10n.t("workbench.action.commit", "提交…"), systemImage: "checkmark.circle")
             }
             .buttonStyle(.borderedProminent)
             .disabled(repo.changes == 0)
@@ -353,45 +353,45 @@ struct RepoDetailView: View {
             Button {
                 openDialog(.sync)
             } label: {
-                Label("同步…", systemImage: "arrow.triangle.2.circlepath")
+                Label(L10n.t("workbench.action.sync", "同步…"), systemImage: "arrow.triangle.2.circlepath")
             }
 
             Button {
                 openDialog(.log)
             } label: {
-                Label("日志", systemImage: "list.bullet.rectangle")
+                Label(L10n.t("workbench.action.log", "日志"), systemImage: "list.bullet.rectangle")
             }
 
             Button {
                 openDialog(.revisionGraph)
             } label: {
-                Label("版本图", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                Label(L10n.t("workbench.action.graph", "版本图"), systemImage: "point.topleft.down.curvedto.point.bottomright.up")
             }
 
             Spacer()
 
             Toggle(isOn: $showsIgnored) {
-                Text("忽略项")
+                Text(L10n.t("workbench.ignored.toggle", "忽略项"))
                     .font(TGType.font(10.5))
             }
             .toggleStyle(.checkbox)
-            .help("显示 .gitignore 命中的文件")
+            .help(L10n.t("workbench.ignored.help", "显示 .gitignore 命中的文件"))
 
             Button {
                 NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: repo.root)
             } label: {
                 Image(systemName: "finder")
             }
-            .help("在 Finder 中打开")
-            .accessibilityLabel("在 Finder 中打开")
+            .help(L10n.t("workbench.action.reveal", "在 Finder 中打开"))
+            .accessibilityLabel(L10n.t("workbench.action.reveal", "在 Finder 中打开"))
 
             Button {
                 AppModel.shared.refreshRepo(at: rootURL)
             } label: {
                 Image(systemName: "arrow.clockwise")
             }
-            .help("重新扫描这个仓库")
-            .accessibilityLabel("重新扫描这个仓库")
+            .help(L10n.t("workbench.action.rescan", "重新扫描这个仓库"))
+            .accessibilityLabel(L10n.t("workbench.action.rescan", "重新扫描这个仓库"))
         }
         .controlSize(.small)
         .padding(.horizontal, 14)
@@ -412,9 +412,9 @@ struct RepoDetailView: View {
                     Image(systemName: "checkmark.seal.fill")
                         .font(TGType.font(30))
                         .foregroundStyle(Color.green.opacity(0.75))
-                    Text("工作区干净")
+                    Text(L10n.t("workbench.clean.title", "工作区干净"))
                         .font(TGType.font(13, weight: .medium))
-                    Text("没有需要提交的改动。改完文件回到这里会自动刷新。")
+                    Text(L10n.t("workbench.clean.detail", "没有需要提交的改动。改完文件回到这里会自动刷新。"))
                         .font(TGType.font(10.5))
                         .foregroundStyle(.secondary)
                 }
@@ -500,7 +500,7 @@ struct RepoDetailView: View {
                     .font(TGType.font(9.5, design: .monospaced))
                     .foregroundStyle(.tertiary)
             } else {
-                Text("尚未扫描")
+                Text(L10n.t("workbench.status.never", "尚未扫描"))
                     .font(TGType.font(9.5))
                     .foregroundStyle(.tertiary)
             }
@@ -580,11 +580,11 @@ extension OverlayState {
 
     var shortLabel: String {
         switch self {
-        case .conflicted: return "冲突"
+        case .conflicted: return L10n.t("workbench.group.conflicted", "冲突")
         case .modified: return "修改"
-        case .added: return "新增"
+        case .added: return L10n.t("workbench.group.added", "新增")
         case .deleted: return "删除"
-        case .unversioned: return "未跟踪"
+        case .unversioned: return L10n.t("workbench.group.unversioned", "未跟踪")
         case .ignored: return "忽略"
         case .readOnly: return "只读"
         case .external: return "子模块"

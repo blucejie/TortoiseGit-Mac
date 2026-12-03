@@ -94,6 +94,22 @@ FinderSync 扩展（沙盒）             主 App（不沙盒）
 | `clean` | 清理（先预演再删除） |
 | `rename` / `delete` | 重命名（`git mv`）/ 删除（入废纸篓或仅取消跟踪） |
 
+## 本地化
+
+界面文案走 `Sources/TortoiseGitMac/L10n.swift`：`L10n.t("key", "中文兜底")`。
+表在 `Resources/<lang>.lproj/Localizable.strings`，由 `scripts/build-app.sh` 直接拷进
+`Contents/Resources`（不走 SwiftPM 资源包：那会多一层 bundle，签名和扩展读取都跟着复杂）。
+
+兜底是刻意设计：漏配的语言显示中文原文，不会在界面上出现 `workbench.empty.title`。
+
+```bash
+make l10n      # 已迁移 key 数 / 未迁移的中文字面量（按文件排序）
+```
+
+当前状态：主窗口、三步引导、分组标题这批已接（表内 40 条，含英文）。对话框文案仍是
+硬编码中文，约 1500 处，按 `make l10n` 的清单逐窗口迁——每迁一个窗口，zh-Hans 表补 key，
+en 表顺手补翻译，两侧都有兜底，不会出现半截界面。
+
 ## 调试
 
 ```bash

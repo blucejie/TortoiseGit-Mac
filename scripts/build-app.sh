@@ -44,6 +44,17 @@ fi
 cp "${BIN_DIR}/TortoiseGitFinderExt" "${APPEX}/Contents/MacOS/TortoiseGitFinderExt"
 cp "${ROOT}/Config/FinderExt-Info.plist" "${APPEX}/Contents/Info.plist"
 
+# 本地化：.lproj 直接进 Contents/Resources，Foundation 按系统语言选表。
+# 不放 SwiftPM 资源包 —— 那会多出一层 bundle，签名和扩展读取都跟着复杂。
+if [[ -d "${ROOT}/Resources/zh-Hans.lproj" ]]; then
+  for lproj in "${ROOT}/Resources"/*.lproj; do
+    [[ -d "$lproj" ]] || continue
+    cp -R "$lproj" "${APP}/Contents/Resources/"
+  done
+else
+  echo "    !! 缺少 Resources/zh-Hans.lproj，界面会退回代码里的中文兜底文案"
+fi
+
 echo "==> 校验 Info.plist"
 plutil -lint "${APP}/Contents/Info.plist" >/dev/null
 plutil -lint "${APPEX}/Contents/Info.plist" >/dev/null

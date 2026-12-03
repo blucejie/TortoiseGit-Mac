@@ -1,0 +1,44 @@
+/* English table.
+   只有已经迁到 L10n 的文案在这里；其余界面仍是中文，未迁完的条目会落到代码里的中文兜底。 */
+
+"onboarding.title" = "Get started in three steps";
+"onboarding.subtitle" = "TortoiseGit puts Git in Finder: icon overlays and a context menu.";
+"onboarding.step1.title" = "Turn on the Finder extension";
+"onboarding.step1.detail" = "System Settings → General → Login Items & Extensions → Finder Extensions, then tick TortoiseGit.";
+"onboarding.step1.button" = "Open System Settings";
+"onboarding.step1.connected" = "Extension connected";
+"onboarding.step1.waiting" = "No heartbeat from the extension yet";
+"onboarding.step2.title" = "Add a repository";
+"onboarding.step2.detail" = "Only registered folders get overlays and the context menu in Finder.";
+"onboarding.step2.button" = "Add Folder…";
+"onboarding.step2.demo" = "Create Demo Repository";
+"onboarding.step3.title" = "See it in Finder";
+"onboarding.step3.detail" = "Edit a file and its icon turns into a red exclamation mark; right-click to commit or open the log.";
+"onboarding.footnote" = "Appearance, text size and scan throttling live in Settings.";
+
+"workbench.group.conflicted" = "Conflicts";
+"workbench.group.modified" = "Modified";
+"workbench.group.added" = "Added";
+"workbench.group.deleted" = "Deleted";
+"workbench.group.unversioned" = "Untracked";
+"workbench.group.ignored" = "Ignored";
+"workbench.sidebar.title" = "Repositories";
+"workbench.sidebar.add" = "Add a folder to overlay";
+"workbench.sidebar.demo" = "Create a demo repository with all nine states";
+"workbench.sidebar.settings" = "Settings";
+"workbench.sidebar.rescan" = "Rescan all repositories";
+"workbench.empty.title" = "No repositories yet";
+"workbench.empty.detail" = "Add a Git repository and Finder will show overlays and a context menu.";
+"workbench.scanning.title" = "Scanning…";
+"workbench.scanning.detail" = "The first scan runs a full git status.";
+"workbench.clean.title" = "Working tree clean";
+"workbench.clean.detail" = "Nothing to commit. Edits show up here automatically.";
+"workbench.ignored.toggle" = "Ignored";
+"workbench.ignored.help" = "Show files matched by .gitignore";
+"workbench.status.never" = "Not scanned yet";
+"workbench.action.commit" = "Commit…";
+"workbench.action.sync" = "Sync…";
+"workbench.action.log" = "Log";
+"workbench.action.graph" = "Revision Graph";
+"workbench.action.reveal" = "Reveal in Finder";
+"workbench.action.rescan" = "Rescan this repository";
