@@ -61,7 +61,7 @@ final class BlameSession: ObservableObject {
         for byte in author.utf8 { hash = (hash &* 33) &+ UInt64(byte) }
         let lane = Int(hash % UInt64(CommitGraph.palette.count))
         let c = CommitGraph.palette[lane]
-        return Color(red: c.r, green: c.g, blue: c.b)
+        return Palette.lane(c.r, c.g, c.b)
     }
 
     func showCommit(_ line: BlameLine) {
@@ -93,7 +93,7 @@ struct BlameView: View {
                 }
                 if let error = session.errorText, !session.lines.isEmpty {
                     Text(error)
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.red)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
@@ -101,11 +101,11 @@ struct BlameView: View {
             }
         } footer: {
             Text("\(session.lines.count) 行 · \(session.summary.authors.count) 位作者")
-                .font(.system(size: 10, design: .monospaced))
+                .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
             if let selected = session.selectedLine {
                 Text("第 \(selected.id) 行 · \(selected.shortSha)")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
             Spacer()
@@ -135,25 +135,27 @@ struct BlameView: View {
     private var toolbar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             TextField("按作者、内容或提交号过滤", text: $session.filter)
                 .textFieldStyle(.plain)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .frame(width: 220)
             if !session.filter.isEmpty {
                 Button {
                     session.filter = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
+                .help("清除过滤条件")
+                .accessibilityLabel("清除过滤条件")
             }
             Spacer()
             Text(session.revisionLabel)
-                .font(.system(size: 10, design: .monospaced))
+                .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
             Button("在编辑器中打开") {
                 NSWorkspace.shared.open(session.root.appendingPathComponent(session.path))
@@ -179,7 +181,7 @@ struct BlameView: View {
     private func row(_ line: BlameLine) -> some View {
         HStack(alignment: .top, spacing: 0) {
             Text("\(line.id)")
-                .font(.system(size: 10, design: .monospaced))
+                .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.tertiary)
                 .frame(width: 46, alignment: .trailing)
                 .padding(.trailing, 6)
@@ -191,12 +193,12 @@ struct BlameView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(line.isUncommitted ? "未提交" : line.author)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(TGType.font(9.5, weight: .medium))
                     .foregroundStyle(line.isUncommitted ? Color.orange : session.color(for: line.author))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 Text(line.isUncommitted ? "—" : line.shortSha)
-                    .font(.system(size: 8.5, design: .monospaced))
+                    .font(TGType.font(8.5, design: .monospaced))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -206,7 +208,7 @@ struct BlameView: View {
             // 一行一条，不折行：折行会让行号与内容错位，
             // 而且 fixedSize(vertical:) 在滚动列表里会把左侧固定列挤扁。
             Text(line.content.isEmpty ? " " : line.content)
-                .font(.system(size: 11.5, design: .monospaced))
+                .font(TGType.font(11.5, design: .monospaced))
                 .textSelection(.enabled)
                 .lineLimit(1)
                 .truncationMode(.tail)

@@ -44,7 +44,7 @@ struct CommitView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text("提交信息")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(TGType.font(11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Menu {
@@ -60,14 +60,14 @@ struct CommitView: View {
                     }
                 } label: {
                     Label("最近使用", systemImage: "clock.arrow.circlepath")
-                        .font(.system(size: 11))
+                        .font(TGType.font(11))
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
             }
 
             TextEditor(text: $message)
-                .font(.system(size: 12.5))
+                .font(TGType.font(12.5))
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(Color(nsColor: .textBackgroundColor))
@@ -80,13 +80,13 @@ struct CommitView: View {
             HStack(spacing: 14) {
                 Toggle("修补上次提交（amend）", isOn: $amend)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                 Toggle("添加 Signed-off-by", isOn: $signOff)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                 Spacer()
                 Text("首行为摘要，空行之后为正文")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.tertiary)
             }
         }
@@ -104,18 +104,20 @@ struct CommitView: View {
                     Image(systemName: "checkmark.square")
                 }
                 .help("全选")
+                .accessibilityLabel("全选")
                 Button {
                     session.checkAll(false)
                 } label: {
                     Image(systemName: "square")
                 }
                 .help("全不选")
+                .accessibilityLabel("全不选")
                 Spacer()
                 Text("\(session.checked.count) / \(session.entries.filter { $0.kind != .ignored && !$0.isConflicted }.count) 已勾选")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                 Toggle(isOn: $session.includeIgnored) {
-                    Text("显示忽略").font(.system(size: 10.5))
+                    Text("显示忽略").font(TGType.font(10.5))
                 }
                 .toggleStyle(.checkbox)
                 .onChange(of: session.includeIgnored) { _, _ in
@@ -148,7 +150,7 @@ struct CommitView: View {
                                     .foregroundStyle(.tertiary)
                                 Spacer()
                             }
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(TGType.font(10.5, weight: .semibold))
                         }
                     }
                 }
@@ -183,12 +185,12 @@ struct CommitView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text((entry.path as NSString).lastPathComponent)
-                    .font(.system(size: 11.5))
+                    .font(TGType.font(11.5))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if entry.path.contains("/") {
                     Text((entry.path as NSString).deletingLastPathComponent)
-                        .font(.system(size: 9.5))
+                        .font(TGType.font(9.5))
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                         .truncationMode(.head)
@@ -198,7 +200,7 @@ struct CommitView: View {
             Spacer(minLength: 6)
 
             Text(entry.statusText)
-                .font(.system(size: 9.5))
+                .font(TGType.font(9.5))
                 .foregroundStyle(statusColor(entry))
                 .lineLimit(1)
         }
@@ -224,13 +226,13 @@ struct CommitView: View {
 
     private func statusColor(_ entry: StatusEntry) -> Color {
         switch entry.overlayState {
-        case .conflicted: return Color(red: 0.72, green: 0.16, blue: 0.19)
-        case .deleted: return Color(red: 0.72, green: 0.16, blue: 0.19)
-        case .added: return Color(red: 0.11, green: 0.55, blue: 0.24)
-        case .unversioned: return Color(red: 0.16, green: 0.40, blue: 0.68)
+        case .conflicted: return Palette.deletedText
+        case .deleted: return Palette.deletedText
+        case .added: return Palette.addedText
+        case .unversioned: return Palette.renamedText
         case .ignored: return .secondary
-        case .external: return Color(red: 0.45, green: 0.28, blue: 0.62)
-        default: return Color(red: 0.80, green: 0.48, blue: 0.10)
+        case .external: return Palette.mergedText
+        default: return Palette.modifiedText
         }
     }
 
@@ -240,16 +242,16 @@ struct CommitView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: "doc.text.magnifyingglass")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                     Text(session.previewTitle.isEmpty ? "差异预览" : session.previewTitle)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(TGType.font(11, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer()
                     if !session.preview.files.isEmpty {
                         Text("+\(session.preview.totalAdded) −\(session.preview.totalDeleted)")
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(TGType.font(10, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -293,7 +295,7 @@ struct CommitView: View {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text(session.phase.label)
-                        .font(.system(size: 10.5))
+                        .font(TGType.font(10.5))
                         .foregroundStyle(.secondary)
                 }
                 .padding(.leading, 6)
@@ -303,7 +305,7 @@ struct CommitView: View {
 
             if let snapshot = session.snapshot {
                 Text("\(snapshot.branch ?? "detached") · \(branchState(snapshot))")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
             }
 
@@ -353,10 +355,10 @@ struct CommitView: View {
                     .foregroundStyle(iconColor(notice.level))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(notice.text)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(TGType.font(11.5, weight: .medium))
                     if let detail = notice.detail, !detail.isEmpty {
                         Text(detail)
-                            .font(.system(size: 10))
+                            .font(TGType.font(10))
                             .foregroundStyle(.secondary)
                             .lineLimit(3)
                     }
@@ -366,9 +368,11 @@ struct CommitView: View {
                     session.dismissNotice()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(TGType.font(9, weight: .bold))
                 }
                 .buttonStyle(.borderless)
+                .help("关闭提示")
+                .accessibilityLabel("关闭提示")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -391,9 +395,9 @@ struct CommitView: View {
     private func iconColor(_ level: RepoSession.Notice.Level) -> Color {
         switch level {
         case .info: return .accentColor
-        case .success: return Color(red: 0.11, green: 0.55, blue: 0.24)
-        case .warning: return Color(red: 0.80, green: 0.48, blue: 0.10)
-        case .failure: return Color(red: 0.72, green: 0.16, blue: 0.19)
+        case .success: return Palette.addedText
+        case .warning: return Palette.modifiedText
+        case .failure: return Palette.deletedText
         }
     }
 }

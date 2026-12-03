@@ -30,14 +30,14 @@ struct DialogScaffold<Content: View, Footer: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(TGType.font(12, weight: .medium))
                     .foregroundStyle(.secondary)
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(TGType.font(12, weight: .semibold))
                     .lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 10.5))
+                        .font(TGType.font(10.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -109,13 +109,13 @@ struct DialogNoticeBar: View {
         HStack(alignment: .top, spacing: 7) {
             Image(systemName: icon)
                 .foregroundStyle(tint)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
             VStack(alignment: .leading, spacing: 2) {
                 Text(text)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(TGType.font(11, weight: .medium))
                 if let detail, !detail.isEmpty {
                     Text(detail)
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(TGType.font(10, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -127,10 +127,12 @@ struct DialogNoticeBar: View {
                     onDismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(TGType.font(9, weight: .bold))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
+                .help("关闭提示")
+                .accessibilityLabel("关闭提示")
             }
         }
         .padding(.horizontal, 10)
@@ -153,7 +155,7 @@ struct CommandConsole: View {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                         Text(line.isEmpty ? " " : line)
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(TGType.font(10, design: .monospaced))
                             .foregroundStyle(line.hasPrefix("!") ? Color.red : Color.secondary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -184,11 +186,11 @@ struct FormRow<Content: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .foregroundStyle(.secondary)
                 .frame(width: width, alignment: .trailing)
             content()
-                .font(.system(size: 11))
+                .font(TGType.font(11))
         }
     }
 }
@@ -202,14 +204,14 @@ struct EmptyHint: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 24, weight: .light))
+                .font(TGType.font(24, weight: .light))
                 .foregroundStyle(.quaternary)
             Text(text)
-                .font(.system(size: 11.5))
+                .font(TGType.font(11.5))
                 .foregroundStyle(.secondary)
             if let detail {
                 Text(detail)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
             }
@@ -331,12 +333,12 @@ struct EmptyTargetView: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "cursorarrow.click")
-                .font(.system(size: 24, weight: .light))
+                .font(TGType.font(24, weight: .light))
                 .foregroundStyle(.quaternary)
             Text("「\(FeatureNaming.chinese(verb))」需要选中一个文件")
-                .font(.system(size: 12, weight: .medium))
+                .font(TGType.font(12, weight: .medium))
             Text("在 Finder 里右键点中某个文件再试一次。")
-                .font(.system(size: 10.5))
+                .font(TGType.font(10.5))
                 .foregroundStyle(.secondary)
             Button("知道了") { DialogClose.current() }
                 .keyboardShortcut(.defaultAction)

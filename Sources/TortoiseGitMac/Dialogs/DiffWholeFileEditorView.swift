@@ -30,18 +30,18 @@ struct DiffWholeFileEditorView: View {
             Image(systemName: "square.and.pencil")
                 .foregroundStyle(.secondary)
             Text(session.currentPath ?? "")
-                .font(.system(size: 11, design: .monospaced))
+                .font(TGType.font(11, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Text("\(lineCount) 行")
-                .font(.system(size: 10, design: .monospaced))
+                .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
             if session.isWholeFileLoading {
                 ProgressView().controlSize(.small)
             }
             Spacer()
             Text("整文件编辑中：左右不再逐行对齐")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             Button("放弃修改") {
                 session.exitWholeFileEditing(discard: true)
@@ -74,7 +74,7 @@ struct ReadOnlyNumberedTextView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: 10, weight: .medium))
+                .font(TGType.font(10, weight: .medium))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -86,12 +86,12 @@ struct ReadOnlyNumberedTextView: View {
                         ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                             HStack(alignment: .top, spacing: 0) {
                                 Text("\(index + 1)")
-                                    .font(.system(size: 10, design: .monospaced))
+                                    .font(TGType.font(10, design: .monospaced))
                                     .foregroundStyle(.tertiary)
                                     .frame(width: 42, alignment: .trailing)
                                     .padding(.trailing, 4)
                                 Text(line.isEmpty ? " " : line)
-                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .font(TGType.font(11.5, design: .monospaced))
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: true, vertical: false)
                             }

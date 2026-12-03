@@ -27,7 +27,7 @@ struct DiffWindowView: View {
                 Image(systemName: "doc.text.magnifyingglass")
                     .foregroundStyle(.secondary)
                 Text(session.title)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(TGType.font(11.5, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(session.title)
@@ -76,7 +76,7 @@ struct DiffWindowView: View {
             if let errorText = session.errorText {
                 VStack(spacing: 6) {
                     Text(errorText)
-                        .font(.system(size: 11))
+                        .font(TGType.font(11))
                         .foregroundStyle(.secondary)
                     Button("重试") { Task { await session.load() } }
                         .controlSize(.small)
@@ -92,7 +92,7 @@ struct DiffWindowView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
@@ -107,22 +107,22 @@ struct DiffWindowView: View {
             HStack {
                 if !session.diff.files.isEmpty {
                     Text("+\(session.diff.totalAdded)  −\(session.diff.totalDeleted)  ·  \(session.diff.files.count) 个文件")
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(TGType.font(10, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
                 if session.style == .merge && !mergeState.sideBySide.isEmpty {
                     Text("差异 \(mergeState.positionText)")
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(TGType.font(10, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
                 if session.hasUnsavedChanges {
                     Text("● 未保存")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(TGType.font(10, weight: .medium))
                         .foregroundStyle(.orange)
                 }
                 if let notice = session.editingNotice {
                     Text(notice)
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -240,7 +240,7 @@ struct DiffWindowView: View {
                 Image(systemName: "square.split.2x1")
                 Text("块")
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .semibold))
+                    .font(TGType.font(7, weight: .semibold))
             }
         }
         .menuStyle(.button)
@@ -334,13 +334,13 @@ struct UnavailableFeatureView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "hammer")
-                .font(.system(size: 26, weight: .light))
+                .font(TGType.font(26, weight: .light))
                 .foregroundStyle(.tertiary)
             Text("「\(FeatureNaming.chinese(verb))」尚未实现")
-                .font(.system(size: 13, weight: .semibold))
+                .font(TGType.font(13, weight: .semibold))
             if let note = FeatureNaming.note(verb) {
                 Text(note)
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -348,7 +348,7 @@ struct UnavailableFeatureView: View {
             }
             if let root {
                 Text(root.path)
-                    .font(.system(size: 9.5, design: .monospaced))
+                    .font(TGType.font(9.5, design: .monospaced))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .truncationMode(.head)

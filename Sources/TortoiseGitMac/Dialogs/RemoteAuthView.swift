@@ -203,13 +203,13 @@ struct RemoteAuthSheet: View {
     private var header: some View {
         HStack(spacing: 8) {
             Image(systemName: "key.horizontal")
-                .font(.system(size: 16, weight: .light))
+                .font(TGType.font(16, weight: .light))
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text("远程认证 · \(session.remote.name)")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(TGType.font(13, weight: .semibold))
                 Text(session.remote.displayURL)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -217,7 +217,7 @@ struct RemoteAuthSheet: View {
             Spacer()
             if let endpoint = session.endpoint {
                 Text(endpoint.kindLabel)
-                    .font(.system(size: 9, weight: .medium))
+                    .font(TGType.font(9, weight: .medium))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.secondary.opacity(0.14)))
@@ -234,25 +234,25 @@ struct RemoteAuthSheet: View {
             GridRow {
                 label("主机")
                 Text(endpoint.displayHost)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(TGType.font(11, design: .monospaced))
             }
             GridRow {
                 label("当前状态")
                 if let status = session.status, status.hasStored {
                     Label("已保存\(status.userName.map { "（\($0)）" } ?? "")",
                           systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color(red: 0.11, green: 0.55, blue: 0.24))
+                        .font(TGType.font(11))
+                        .foregroundStyle(Palette.addedText)
                 } else {
                     Label("没有可用凭据", systemImage: "xmark.circle")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.19))
+                        .font(TGType.font(11))
+                        .foregroundStyle(Palette.deletedText)
                 }
             }
             GridRow {
                 label("存放位置")
                 Text(session.status?.storage.summary ?? "检测中…")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             }
             GridRow {
@@ -271,43 +271,43 @@ struct RemoteAuthSheet: View {
 
         VStack(alignment: .leading, spacing: 6) {
             Text("GitHub 已不接受账号密码，必须用 Personal Access Token：classic token 勾 repo；fine-grained token 在 Permissions 里把 Contents 设为 Read and write，并在 Repository access 里勾上这个仓库。Token 只在粘贴这一刻出现，存进去后不会再显示。")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if session.status?.storage.isPlainText == true {
                 Label("当前存到明文文件，同机其他程序可读。想更安全可以改装钥匙串（需要 git-credential-osxkeychain）。",
                       systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color(red: 0.80, green: 0.48, blue: 0.10))
+                    .font(TGType.font(10))
+                    .foregroundStyle(Palette.modifiedText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack(spacing: 8) {
                 Button("新建细粒度 Token…") { session.openTokenPage(.fineGrained) }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                 Button("classic Token…") { session.openTokenPage(.classic) }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                 Spacer()
                 if session.status?.hasStored == true {
                     Button("删除已保存凭据") {
                         Task { await session.erase() }
                     }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.19))
+                    .font(TGType.font(10))
+                    .foregroundStyle(Palette.deletedText)
                 }
                 Button("测试连接") {
                     Task { await session.testConnection() }
                 }
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .disabled(session.busy != nil)
                 Button("保存") {
                     Task { await session.save() }
                 }
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .buttonStyle(.borderedProminent)
                 .disabled(!session.canSave)
             }
@@ -320,22 +320,22 @@ struct RemoteAuthSheet: View {
     private func sshInfo(_ endpoint: RemoteEndpoint) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("这个远程走 SSH（\(endpoint.userName ?? "git")@\(endpoint.displayHost)），凭据不是密码，而是 ~/.ssh 下的私钥 + ssh-agent。App 不会读写你的私钥，只负责告诉你现在有什么。")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if session.sshKeys.isEmpty {
                 Label("~/.ssh 里没有找到私钥或 config", systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color(red: 0.80, green: 0.48, blue: 0.10))
+                    .font(TGType.font(10))
+                    .foregroundStyle(Palette.modifiedText)
             } else {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("检测到的密钥")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(TGType.font(10, weight: .semibold))
                         .foregroundStyle(.secondary)
                     ForEach(session.sshKeys, id: \.self) { key in
                         Text("~/.ssh/\(key)")
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(TGType.font(10, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -343,13 +343,13 @@ struct RemoteAuthSheet: View {
 
             HStack(spacing: 8) {
                 Button("打开 ~/.ssh") { session.openSSHDirectory() }
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                 Button("GitHub SSH Keys…") { session.openSSHKeysPage() }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                 Spacer()
                 Button("测试连接") { Task { await session.testConnection() } }
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .disabled(session.busy != nil)
             }
         }
@@ -358,7 +358,7 @@ struct RemoteAuthSheet: View {
     @ViewBuilder
     private func localInfo(_ endpoint: RemoteEndpoint) -> some View {
         Text("这是一个本地路径远程（\(session.remote.fetchURL)），不需要认证。")
-            .font(.system(size: 10))
+            .font(TGType.font(10))
             .foregroundStyle(.secondary)
     }
 
@@ -369,7 +369,7 @@ struct RemoteAuthSheet: View {
             if let busy = session.busy {
                 ProgressView().controlSize(.small)
                 Text(busy)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -380,10 +380,10 @@ struct RemoteAuthSheet: View {
 
     private func banner(_ message: (ok: Bool, text: String)) -> some View {
         let tint = message.ok
-            ? Color(red: 0.11, green: 0.55, blue: 0.24)
-            : Color(red: 0.72, green: 0.16, blue: 0.19)
+            ? Palette.addedText
+            : Palette.deletedText
         return Label(message.text, systemImage: message.ok ? "checkmark.circle" : "exclamationmark.circle")
-            .font(.system(size: 10))
+            .font(TGType.font(10))
             .foregroundStyle(tint)
             .fixedSize(horizontal: false, vertical: true)
             .padding(8)
@@ -393,7 +393,7 @@ struct RemoteAuthSheet: View {
 
     private func label(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11))
+            .font(TGType.font(11))
             .foregroundStyle(.secondary)
             .gridColumnAlignment(.trailing)
     }

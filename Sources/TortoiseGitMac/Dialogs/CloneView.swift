@@ -95,7 +95,7 @@ struct CloneView: View {
                 FormRow(label: "克隆到") {
                     HStack(spacing: 6) {
                         Text(session.destination?.path ?? "（未选择）")
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(TGType.font(10.5, design: .monospaced))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .frame(maxWidth: 360, alignment: .leading)
@@ -109,7 +109,7 @@ struct CloneView: View {
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 200)
                         Text("深度")
-                            .font(.system(size: 10.5))
+                            .font(TGType.font(10.5))
                             .foregroundStyle(.secondary)
                         TextField("完整", text: $session.depthText)
                             .textFieldStyle(.roundedBorder)

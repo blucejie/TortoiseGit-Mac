@@ -1,4 +1,5 @@
 import SwiftUI
+import TGitCore
 
 struct SectionCard<Content: View>: View {
     let title: String
@@ -56,56 +57,120 @@ struct StatusPill: View {
     }
 }
 
+/// 主窗口：工作台（日常） + 诊断（排障）。
+///
+/// 工作台是默认页——用户打开 App 想知道的是"哪个仓库有改动、点哪个按钮提交"；
+/// 通道 / 心跳 / 日志这些排障信息收进诊断页，需要时再切过去。
 struct ContentView: View {
+    @ObservedObject var model = AppModel.shared
+    @State private var mode: Mode = .workbench
+    /// 字号档位变化的计数器。
+    ///
+    /// `TGType.font` 在视图求值时读静态偏好，改档位不会让已渲染的视图失效。
+    /// 这里是唯一持有「整棵主界面」的地方，用 `.id` 换掉整棵子树即可重排，
+    /// 比让每个视图各自订阅通知省事得多。
+    @State private var typeRevision = 0
+
+    enum Mode: String, CaseIterable, Identifiable {
+        case workbench = "工作台"
+        case diagnostics = "诊断"
+
+        var id: String { rawValue }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+            Divider()
+            Group {
+                switch mode {
+                case .workbench:
+                    WorkbenchView()
+                case .diagnostics:
+                    DiagnosticsBoard()
+                }
+            }
+            .id(typeRevision)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(minWidth: 900, minHeight: 600)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .background(DashboardWindowProbe())
+        .onReceive(NotificationCenter.default.publisher(for: .tgTextSizeChanged)) { _ in
+            typeRevision += 1
+        }
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "tortoise.fill")
+                .font(TGType.font(15))
+                .foregroundStyle(Color.accentColor)
+            Text("TortoiseGit Mac")
+                .font(TGType.font(12, weight: .semibold))
+
+            Picker("", selection: $mode) {
+                ForEach(Mode.allCases) { item in
+                    Text(item.rawValue).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 150)
+
+            Spacer()
+
+            if mode == .diagnostics {
+                Button {
+                    model.runSelfCheck()
+                } label: {
+                    Label("自检", systemImage: "stethoscope")
+                }
+                .controlSize(.small)
+            }
+
+            Button {
+                model.refresh()
+            } label: {
+                Label("刷新", systemImage: "arrow.clockwise")
+            }
+            .controlSize(.small)
+
+            Button {
+                DialogRouter.shared.openGlobalSettings()
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.borderless)
+            .help("设置")
+            .accessibilityLabel("设置")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(.bar)
+    }
+}
+
+// MARK: - 诊断面板
+
+/// 通道 / 扩展 / 运行时 / 日志：出问题时才需要看的东西。
+struct DiagnosticsBoard: View {
     @ObservedObject var model = AppModel.shared
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                header
                 channelSection
                 extensionSection
                 repoSection
                 gitSection
                 logSection
             }
-            .padding(20)
-        }
-        .frame(minWidth: 760, minHeight: 640)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .background(DashboardWindowProbe())
-    }
-
-    // MARK: - 头部
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "tortoise.fill")
-                .font(.system(size: 30))
-                .foregroundStyle(Color.accentColor)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("TortoiseGit Mac")
-                    .font(.title2.weight(.semibold))
-                Text("Phase 0 · 技术原型自检面板")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button {
-                model.refresh()
-            } label: {
-                Label("刷新", systemImage: "arrow.clockwise")
-            }
-            Button {
-                model.runSelfCheck()
-            } label: {
-                Label("自检", systemImage: "stethoscope")
-            }
-            .buttonStyle(.borderedProminent)
+            .padding(16)
         }
     }
 
-    // MARK: - 共享通道
+    // MARK: 共享通道
 
     private var channelSection: some View {
         SectionCard(title: "共享通道（主 App → Finder 扩展）", systemImage: "arrow.left.arrow.right") {
@@ -147,7 +212,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Finder 扩展
+    // MARK: Finder 扩展
 
     private var extensionSection: some View {
         SectionCard(title: "Finder 扩展", systemImage: "folder.badge.gearshape") {
@@ -187,7 +252,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 仓库
+    // MARK: 仓库
 
     private var repoSection: some View {
         SectionCard(title: "监控仓库（决定 Finder 里哪些目录有角标）", systemImage: "externaldrive.badge.checkmark") {
@@ -207,6 +272,12 @@ struct ContentView: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             Spacer()
+                            if let summary = model.statusSummaries[repo.root] {
+                                Text(summary)
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                            }
                             Button("移除") { model.removeRepo(repo) }
                                 .buttonStyle(.link)
                                 .font(.caption)
@@ -236,7 +307,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - git
+    // MARK: git
 
     private var gitSection: some View {
         SectionCard(title: "git 运行时", systemImage: "terminal") {
@@ -248,7 +319,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 日志
+    // MARK: 日志
 
     private var logSection: some View {
         SectionCard(title: "事件日志", systemImage: "list.bullet.rectangle") {
@@ -258,7 +329,7 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(model.log) { line in
+                    ForEach(model.log.prefix(60)) { line in
                         HStack(alignment: .top, spacing: 8) {
                             Text(line.stamp)
                                 .font(.caption2.monospaced())
@@ -271,7 +342,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 220, alignment: .top)
+                .frame(maxHeight: 240, alignment: .top)
             }
         }
     }

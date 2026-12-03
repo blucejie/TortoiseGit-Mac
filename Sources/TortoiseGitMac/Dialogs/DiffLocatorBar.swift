@@ -109,11 +109,11 @@ struct DiffCollapsedRowView: View {
         Button(action: onExpand) {
             HStack(spacing: 6) {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 9))
+                    .font(TGType.font(9))
                 Text("\(count) 行未改动")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                 Text("展开")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             }
             .foregroundStyle(Color.accentColor)

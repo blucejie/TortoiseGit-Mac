@@ -76,7 +76,7 @@ struct InitRepoView: View {
                 FormRow(label: "目录") {
                     HStack(spacing: 6) {
                         Text(session.directory?.path ?? "（未选择）")
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(TGType.font(10.5, design: .monospaced))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .frame(maxWidth: 360, alignment: .leading)
@@ -94,7 +94,7 @@ struct InitRepoView: View {
                         .toggleStyle(.checkbox)
                 }
                 Text("如果目录里已经有 .git，这个操作会是空转——git 不会破坏现有仓库。")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.tertiary)
                     .padding(.leading, 100)
                 Spacer()

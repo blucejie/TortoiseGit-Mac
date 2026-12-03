@@ -214,10 +214,10 @@ struct RebaseView: View {
             if session.mode == .interactive {
                 HStack(spacing: 6) {
                     Image(systemName: "info.circle")
-                        .font(.system(size: 9.5))
+                        .font(TGType.font(9.5))
                         .foregroundStyle(.secondary)
                     Text("从旧到新排列。压缩会把提交并入上一条，丢弃会彻底不重放它。")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -233,9 +233,9 @@ struct RebaseView: View {
                           detail: "\(session.current) 已经在 \(session.base) 之上了")
             } else {
                 Text("把 \(session.current) 上的 \(session.commitCount) 个提交重新播放到 \(session.base) 之上。")
-                    .font(.system(size: 11.5))
+                    .font(TGType.font(11.5))
                 Text("变基会改写提交历史。如果这些提交已经推送到远程，其他人拉取时会遇到麻烦——除非这个分支只有你一个人在用，否则优先用「合并」。")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
@@ -251,7 +251,7 @@ struct RebaseView: View {
                 ForEach(Array(session.steps.enumerated()), id: \.element.id) { index, step in
                     HStack(spacing: 6) {
                         Text("\(index + 1)")
-                            .font(.system(size: 9, design: .monospaced))
+                            .font(TGType.font(9, design: .monospaced))
                             .foregroundStyle(.tertiary)
                             .frame(width: 20, alignment: .trailing)
 
@@ -261,14 +261,14 @@ struct RebaseView: View {
                             }
                         } label: {
                             Text(step.action.label)
-                                .font(.system(size: 9.5, weight: .medium))
+                                .font(TGType.font(9.5, weight: .medium))
                                 .frame(width: 68)
                         }
                         .menuStyle(.borderlessButton)
                         .frame(width: 78)
 
                         Text(step.hash)
-                            .font(.system(size: 9.5, design: .monospaced))
+                            .font(TGType.font(9.5, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .frame(width: 62, alignment: .leading)
 
@@ -278,10 +278,10 @@ struct RebaseView: View {
                                 set: { session.setMessage($0, for: step) }
                             ))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 10.5))
+                            .font(TGType.font(10.5))
                         } else {
                             Text(step.subject)
-                                .font(.system(size: 11))
+                                .font(TGType.font(11))
                                 .strikethrough(step.action == .drop)
                                 .foregroundStyle(step.action == .drop ? Color.secondary : Color.primary)
                                 .lineLimit(1)
@@ -291,17 +291,21 @@ struct RebaseView: View {
                         Button {
                             session.move(step, offset: -1)
                         } label: {
-                            Image(systemName: "chevron.up").font(.system(size: 8))
+                            Image(systemName: "chevron.up").font(TGType.font(8))
                         }
                         .buttonStyle(.plain)
+                        .help("上移一行")
+                        .accessibilityLabel("上移")
                         .disabled(index == 0)
                         Button {
                             session.move(step, offset: 1)
                         } label: {
-                            Image(systemName: "chevron.down").font(.system(size: 8))
+                            Image(systemName: "chevron.down").font(TGType.font(8))
                         }
                         .buttonStyle(.plain)
                         .disabled(index == session.steps.count - 1)
+                        .help("下移一行")
+                        .accessibilityLabel("下移")
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 3)

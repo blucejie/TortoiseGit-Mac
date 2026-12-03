@@ -25,9 +25,9 @@ struct AboutView: View {
                             .frame(width: 48, height: 48)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("TortoiseGit Mac")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(TGType.font(15, weight: .semibold))
                             Text("把 Windows 上 TortoiseGit 的使用方式搬到 Finder")
-                                .font(.system(size: 10.5))
+                                .font(TGType.font(10.5))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -91,7 +91,7 @@ struct AboutView: View {
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(TGType.font(9.5, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
             VStack(alignment: .leading, spacing: 4) {
@@ -103,11 +103,11 @@ struct AboutView: View {
     private func row(_ key: String, _ value: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Text(key)
-                .font(.system(size: 10.5))
+                .font(TGType.font(10.5))
                 .foregroundStyle(.secondary)
                 .frame(width: 84, alignment: .trailing)
             Text(value)
-                .font(.system(size: 10.5, design: .monospaced))
+                .font(TGType.font(10.5, design: .monospaced))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -151,21 +151,21 @@ struct HelpView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("菜单对照")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(TGType.font(11, weight: .semibold))
                         VStack(spacing: 0) {
                             ForEach(Array(mappings.enumerated()), id: \.element.id) { index, item in
                                 HStack(alignment: .top, spacing: 10) {
                                     Text(item.windows)
-                                        .font(.system(size: 10.5))
+                                        .font(TGType.font(10.5))
                                         .frame(width: 190, alignment: .leading)
                                     Text("→")
-                                        .font(.system(size: 10))
+                                        .font(TGType.font(10))
                                         .foregroundStyle(.tertiary)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(item.mac)
-                                            .font(.system(size: 10.5, weight: .medium))
+                                            .font(TGType.font(10.5, weight: .medium))
                                         Text(item.note)
-                                            .font(.system(size: 9.5))
+                                            .font(TGType.font(9.5))
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 0)
@@ -180,14 +180,14 @@ struct HelpView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("角标不显示？按这个顺序查")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(TGType.font(11, weight: .semibold))
                         ForEach(Array(Self.troubleshooting.enumerated()), id: \.offset) { index, line in
                             HStack(alignment: .top, spacing: 6) {
                                 Text("\(index + 1).")
-                                    .font(.system(size: 10, design: .monospaced))
+                                    .font(TGType.font(10, design: .monospaced))
                                     .foregroundStyle(.tertiary)
                                 Text(line)
-                                    .font(.system(size: 10.5))
+                                    .font(TGType.font(10.5))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -195,15 +195,15 @@ struct HelpView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("快捷键")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(TGType.font(11, weight: .semibold))
                         ForEach(Array(Self.shortcuts.enumerated()), id: \.offset) { _, pair in
                             HStack(spacing: 8) {
                                 Text(pair.0)
-                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .font(TGType.font(9.5, design: .monospaced))
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
-                                Text(pair.1).font(.system(size: 10.5))
+                                Text(pair.1).font(TGType.font(10.5))
                             }
                         }
                     }

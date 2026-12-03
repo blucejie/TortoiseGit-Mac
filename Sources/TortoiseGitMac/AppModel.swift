@@ -43,6 +43,9 @@ final class AppModel: ObservableObject {
     /// 每个仓库的扫描摘要（文件数 / 目录数 / 耗时 / 索引文件名）
     @Published private(set) var statusSummaries: [String: String] = [:]
 
+    /// 每个仓库最近一次扫描的明细（工作台用它渲染变更列表与分支信息）
+    @Published private(set) var repoStatuses: [String: RepoStatus] = [:]
+
     // 日志
     @Published private(set) var log: [LogLine] = []
 
@@ -95,6 +98,7 @@ final class AppModel: ObservableObject {
             coordinator.onChange = { [weak self, weak coordinator] in
                 guard let self, let coordinator else { return }
                 self.statusSummaries = coordinator.summaries
+                self.repoStatuses = coordinator.lastStatus
             }
             self.coordinator = coordinator
         } else {
@@ -111,6 +115,28 @@ final class AppModel: ObservableObject {
     /// 之后从 Finder 右键开对话框也不会再把它藏起来。
     func showDashboard() {
         MainWindowPolicy.shared.userWantsDashboard()
+    }
+
+    /// 从菜单栏 / 深层入口打开主窗口，并定位到某个仓库。
+    func openWorkbench(repoRoot: String?) {
+        if let repoRoot {
+            WorkbenchModel.shared.selection = repoRoot
+        }
+        MainWindowPolicy.shared.userWantsDashboard()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// 全部仓库合计的待提交改动数（忽略项不算），菜单栏图标显示它。
+    var totalChanges: Int {
+        repoStatuses.values.reduce(0) { partial, status in
+            partial + status.fileStates.values.filter { $0 != .ignored }.count
+        }
+    }
+
+    var totalConflicts: Int {
+        repoStatuses.values.reduce(0) { partial, status in
+            partial + status.fileStates.values.filter { $0 == .conflicted }.count
+        }
     }
 
     func refresh() {

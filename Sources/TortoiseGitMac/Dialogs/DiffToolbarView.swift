@@ -33,6 +33,7 @@ struct DiffToolbarView: View {
                 Image(systemName: "chevron.up.circle")
             }
             .help("上一个差异（Option+↑）")
+            .accessibilityLabel("上一个差异")
             .keyboardShortcut(.upArrow, modifiers: .option)
             .disabled(!state.hasChanges)
 
@@ -42,11 +43,12 @@ struct DiffToolbarView: View {
                 Image(systemName: "chevron.down.circle")
             }
             .help("下一个差异（Option+↓）")
+            .accessibilityLabel("下一个差异")
             .keyboardShortcut(.downArrow, modifiers: .option)
             .disabled(!state.hasChanges)
 
             Text(state.positionText)
-                .font(.system(size: 10, design: .monospaced))
+                .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 44, alignment: .center)
                 .monospacedDigit()
@@ -93,6 +95,7 @@ struct DiffToolbarView: View {
                         .foregroundStyle(state.showsWhitespace ? Color.accentColor : Color.secondary)
                 }
                 .help("显示空白字符（⌘T）：空格画成 · 、制表符画成 →")
+                .accessibilityLabel("显示空白字符")
 
                 Button {
                     state.toggleCollapse()
@@ -101,6 +104,7 @@ struct DiffToolbarView: View {
                         .foregroundStyle(state.collapseUnchanged ? Color.accentColor : Color.secondary)
                 }
                 .help("折叠未改动段（⌘L）：长段未改动内容折成一行，点一下展开")
+                .accessibilityLabel("折叠未改动段")
 
                 Button {
                     state.isFindVisible = true
@@ -108,6 +112,7 @@ struct DiffToolbarView: View {
                     Image(systemName: "magnifyingglass")
                 }
                 .help("查找（⌘F）：输入即搜，↩ 下一个；双击某行文字也可直接高亮全文该词")
+                .accessibilityLabel("查找")
             }
 
             if let editing {
@@ -129,6 +134,7 @@ struct DiffToolbarView: View {
                     Image(systemName: "rectangle.expand.vertical")
                 }
                 .help("整文件编辑：右栏变成整块编辑器，可自由增删行")
+                .accessibilityLabel("整文件编辑")
                 .disabled(!editing.isEnabled)
 
                 Button {
@@ -137,11 +143,12 @@ struct DiffToolbarView: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .help("重新计算差异（文件被外部改动后用它刷新）")
+                .accessibilityLabel("重新计算差异")
             }
         }
         .controlSize(.small)
         .toggleStyle(.checkbox)
-        .font(.system(size: 10.5))
+        .font(TGType.font(10.5))
         // 窗口变窄时优先保住工具栏（复选框的文字标签是可压缩的 Text，被挤就变空方块），
         // 让左侧文件标题先去截断。
         .layoutPriority(1)

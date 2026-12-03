@@ -215,7 +215,7 @@ struct PatchView: View {
                 HStack(spacing: 10) {
                     Toggle("包含未跟踪文件", isOn: $session.includeUntracked)
                         .toggleStyle(.checkbox)
-                        .font(.system(size: 10.5))
+                        .font(TGType.font(10.5))
                     Button("全选") {
                         session.selectedPaths = Set(session.entries.filter { !$0.isConflicted }.map(\.path))
                     }
@@ -234,7 +234,7 @@ struct PatchView: View {
             } else {
                 HStack(spacing: 8) {
                     Text("提交")
-                        .font(.system(size: 10.5))
+                        .font(TGType.font(10.5))
                         .foregroundStyle(.secondary)
                     Picker("", selection: $session.selectedCommit) {
                         ForEach(session.commits) { commit in
@@ -246,7 +246,7 @@ struct PatchView: View {
                 }
                 .padding(.leading, 100)
                 Text("用 format-patch 生成，可以直接「作为提交应用（am）」，作者与提交信息都会保留。")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 100)
                 Spacer()
@@ -273,11 +273,11 @@ struct PatchView: View {
                         .disabled(entry.isConflicted)
 
                         Text("\(entry.x.map(String.init) ?? "?")\(entry.y.map(String.init) ?? "?")")
-                            .font(.system(size: 9, design: .monospaced))
+                            .font(TGType.font(9, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .frame(width: 18)
                         Text(entry.path)
-                            .font(.system(size: 11))
+                            .font(TGType.font(11))
                             .lineLimit(1)
                         Spacer(minLength: 0)
                     }
@@ -295,7 +295,7 @@ struct PatchView: View {
             FormRow(label: "补丁文件") {
                 HStack(spacing: 6) {
                     Text(session.patchFile?.path ?? "（未选择）")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(TGType.font(10.5, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: 340, alignment: .leading)
@@ -306,17 +306,17 @@ struct PatchView: View {
             FormRow(label: "选项") {
                 Toggle("三方合并（--3way），冲突时留下冲突标记", isOn: $session.threeWay)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
             }
             if let check = session.checkResult {
                 Text(check)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(check.contains("可以") ? Color.green : Color.red)
                     .padding(.leading, 100)
                     .textSelection(.enabled)
             }
             Text("「应用」把改动写进工作区，不产生提交；「作为提交应用」对应 git am，适合 format-patch 生成的补丁。")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 100)
                 .fixedSize(horizontal: false, vertical: true)

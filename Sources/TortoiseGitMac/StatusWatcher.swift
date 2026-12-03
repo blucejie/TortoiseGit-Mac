@@ -125,7 +125,9 @@ final class StatusCoordinator {
     private func scheduleRescan(path: String) {
         debounceTasks[path]?.cancel()
         debounceTasks[path] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            // 节流时长可由用户调整：大仓库里体感差别很大（设置 → 通用 → 扫描节流）
+            let delay = UInt64(AppPreferences.scanDebounce * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled else { return }
             self?.rescan(path: path)
         }

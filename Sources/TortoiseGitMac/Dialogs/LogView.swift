@@ -47,7 +47,7 @@ final class LogSession: ObservableObject {
     let actions = ActionSession()
     @Published var notice: Notice?
 
-    private let pageSize = 200
+    private var pageSize: Int { AppPreferences.logPageSize }
     private var loadTask: Task<Void, Never>?
 
     init(root: URL, repository: GitRepository) {
@@ -592,17 +592,17 @@ struct LogView: View {
         let handled = operation == "拣选" || operation == "还原提交"
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .foregroundStyle(.orange)
             Text("\(operation)还没完成")
-                .font(.system(size: 11, weight: .semibold))
+                .font(TGType.font(11, weight: .semibold))
             if handled {
                 Text("冲突解决后点「继续」，或「中止」回到操作前的状态")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             } else {
                 Text("请到对应的窗口处理")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -634,21 +634,21 @@ struct LogView: View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.left.arrow.right.circle.fill")
                 .foregroundStyle(Color.accentColor)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
             Text("对比模式")
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(TGType.font(10.5, weight: .semibold))
             if let range = session.comparisonRange {
                 Text("\(String(range.older.prefix(8))) ↔ \(String(range.newer.prefix(8)))")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
             if !session.compareDiff.isEmpty {
                 Text("\(session.compareDiff.files.count) 个文件 · +\(session.compareDiff.totalAdded) −\(session.compareDiff.totalDeleted)")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
             Text("⌘ 点击其他提交可更换对比对象")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.tertiary)
             Spacer()
             Button {
@@ -658,7 +658,7 @@ struct LogView: View {
                     Image(systemName: "xmark.circle.fill")
                     Text("退出对比")
                 }
-                .font(.system(size: 10))
+                .font(TGType.font(10))
             }
             .buttonStyle(.borderless)
         }
@@ -792,17 +792,19 @@ struct LogView: View {
             if let pathFilter = session.pathFilter {
                 HStack(spacing: 4) {
                     Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                     Text((pathFilter as NSString).lastPathComponent)
-                        .font(.system(size: 10.5))
+                        .font(TGType.font(10.5))
                     Button {
                         session.pathFilter = nil
                         Task { await session.reload() }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 9))
+                            .font(TGType.font(9))
                     }
                     .buttonStyle(.borderless)
+                    .help("清除路径过滤")
+                    .accessibilityLabel("清除路径过滤")
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
@@ -815,7 +817,7 @@ struct LogView: View {
                 ProgressView().controlSize(.small)
             }
             Text("\(session.commits.count) 个提交")
-                .font(.system(size: 10.5))
+                .font(TGType.font(10.5))
                 .foregroundStyle(.secondary)
         }
         .controlSize(.small)
@@ -858,7 +860,7 @@ struct LogView: View {
                 if session.hasMore {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text("载入更多…").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Text("载入更多…").font(TGType.font(10.5)).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 10)
                 }
@@ -888,19 +890,19 @@ struct LogView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: commit.isMerge ? "arrow.triangle.merge" : "circle.fill")
-                        .font(.system(size: commit.isMerge ? 11 : 7))
-                        .foregroundStyle(commit.isMerge ? Color(red: 0.45, green: 0.28, blue: 0.62) : .secondary)
+                        .font(TGType.font(commit.isMerge ? 11 : 7))
+                        .foregroundStyle(commit.isMerge ? Palette.mergedText : .secondary)
                         .padding(.top, 3)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(commit.subject)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(TGType.font(13, weight: .semibold))
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
 
                         if !commit.body.isEmpty {
                             Text(commit.body)
-                                .font(.system(size: 11))
+                                .font(TGType.font(11))
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -919,7 +921,7 @@ struct LogView: View {
                     }
                     Spacer()
                 }
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .labelStyle(.titleAndIcon)
 
@@ -927,7 +929,7 @@ struct LogView: View {
                     HStack(spacing: 4) {
                         ForEach(commit.refs, id: \.self) { ref in
                             Text(ref)
-                                .font(.system(size: 9.5, weight: .medium))
+                                .font(TGType.font(9.5, weight: .medium))
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
                                 .background(Capsule().fill(refColor(ref).opacity(0.16)))
@@ -949,20 +951,20 @@ struct LogView: View {
         VStack(spacing: 0) {
             HStack(spacing: 5) {
                 Text(session.isComparing ? "对比变更" : "变更文件")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(TGType.font(10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 if session.isComparing {
                     if let range = session.comparisonRange {
                         Text("\(String(range.older.prefix(8))) ↔ \(String(range.newer.prefix(8)))")
-                            .font(.system(size: 9.5, design: .monospaced))
+                            .font(TGType.font(9.5, design: .monospaced))
                             .foregroundStyle(.tertiary)
                     }
                     Text("(\(session.compareDiff.files.count))")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.tertiary)
                 } else {
                     Text("(\(session.changes.count))")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.tertiary)
                 }
                 Spacer()
@@ -992,11 +994,11 @@ struct LogView: View {
     private func changedFileRow(_ change: CommitFileChange) -> some View {
         HStack(spacing: 6) {
             Text(badgeLetter(change.change))
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .font(TGType.font(9.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(badgeColor(change.change))
                 .frame(width: 12)
             Text((change.path as NSString).lastPathComponent)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
@@ -1035,23 +1037,23 @@ struct LogView: View {
     private func comparedFileRow(_ file: FileDiff) -> some View {
         HStack(spacing: 6) {
             Text(badgeLetter(for: file))
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .font(TGType.font(9.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(badgeColor(for: file))
                 .frame(width: 12)
             Text((file.displayPath as NSString).lastPathComponent)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
             if file.addedCount > 0 {
                 Text("+\(file.addedCount)")
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color(red: 0.11, green: 0.55, blue: 0.24))
+                    .font(TGType.font(9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Palette.addedText)
             }
             if file.deletedCount > 0 {
                 Text("-\(file.deletedCount)")
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.19))
+                    .font(TGType.font(9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Palette.deletedText)
             }
         }
         .padding(.horizontal, 8)
@@ -1086,10 +1088,10 @@ struct LogView: View {
 
     private func badgeColor(for file: FileDiff) -> Color {
         switch badgeLetter(for: file) {
-        case "A": return Color(red: 0.11, green: 0.55, blue: 0.24)
-        case "D": return Color(red: 0.72, green: 0.16, blue: 0.19)
-        case "R": return Color(red: 0.16, green: 0.40, blue: 0.68)
-        default: return Color(red: 0.80, green: 0.48, blue: 0.10)
+        case "A": return Palette.addedText
+        case "D": return Palette.deletedText
+        case "R": return Palette.renamedText
+        default: return Palette.modifiedText
         }
     }
 
@@ -1106,18 +1108,18 @@ struct LogView: View {
 
     private func badgeColor(_ change: CommitFileChange.Change) -> Color {
         switch change {
-        case .added: return Color(red: 0.11, green: 0.55, blue: 0.24)
-        case .deleted: return Color(red: 0.72, green: 0.16, blue: 0.19)
-        case .renamed, .copied: return Color(red: 0.16, green: 0.40, blue: 0.68)
-        default: return Color(red: 0.80, green: 0.48, blue: 0.10)
+        case .added: return Palette.addedText
+        case .deleted: return Palette.deletedText
+        case .renamed, .copied: return Palette.renamedText
+        default: return Palette.modifiedText
         }
     }
 
     private func refColor(_ ref: String) -> Color {
-        if ref.hasPrefix("HEAD") { return Color(red: 0.72, green: 0.16, blue: 0.19) }
-        if ref.hasPrefix("tag:") { return Color(red: 0.80, green: 0.48, blue: 0.10) }
-        if ref.contains("/") { return Color(red: 0.16, green: 0.40, blue: 0.68) }
-        return Color(red: 0.11, green: 0.55, blue: 0.24)
+        if ref.hasPrefix("HEAD") { return Palette.deletedText }
+        if ref.hasPrefix("tag:") { return Palette.modifiedText }
+        if ref.contains("/") { return Palette.renamedText }
+        return Palette.addedText
     }
 }
 
@@ -1136,9 +1138,9 @@ private struct CommitRow: View {
         HStack(alignment: .top, spacing: 7) {
             VStack(spacing: 0) {
                 Image(systemName: isMergeChild ? "arrow.triangle.merge" : "circle.fill")
-                    .font(.system(size: isMergeChild ? 10 : 6))
+                    .font(TGType.font(isMergeChild ? 10 : 6))
                     .foregroundStyle(isMergeChild
-                                     ? Color(red: 0.45, green: 0.28, blue: 0.62)
+                                     ? Palette.mergedText
                                      : Color.secondary.opacity(0.6))
                     .frame(height: 14)
                 Rectangle()
@@ -1153,7 +1155,7 @@ private struct CommitRow: View {
                 HStack(spacing: 5) {
                     ForEach(commit.refs.prefix(3), id: \.self) { ref in
                         Text(ref)
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(TGType.font(9, weight: .semibold))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
                             .background(Capsule().fill(refColor(ref).opacity(0.18)))
@@ -1161,18 +1163,18 @@ private struct CommitRow: View {
                             .lineLimit(1)
                     }
                     Text(commit.subject)
-                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                        .font(TGType.font(11.5, weight: isSelected ? .semibold : .regular))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
                 HStack(spacing: 6) {
                     Text(commit.displayHash)
-                        .font(.system(size: 9.5, design: .monospaced))
+                        .font(TGType.font(9.5, design: .monospaced))
                     Text(commit.authorName)
-                        .font(.system(size: 9.5))
+                        .font(TGType.font(9.5))
                         .lineLimit(1)
                     Text(DateFormat.relative(commit.authorDate))
-                        .font(.system(size: 9.5))
+                        .font(TGType.font(9.5))
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(.tertiary)
@@ -1192,10 +1194,10 @@ private struct CommitRow: View {
     }
 
     private func refColor(_ ref: String) -> Color {
-        if ref.hasPrefix("HEAD") { return Color(red: 0.72, green: 0.16, blue: 0.19) }
-        if ref.hasPrefix("tag:") { return Color(red: 0.80, green: 0.48, blue: 0.10) }
-        if ref.contains("/") { return Color(red: 0.16, green: 0.40, blue: 0.68) }
-        return Color(red: 0.11, green: 0.55, blue: 0.24)
+        if ref.hasPrefix("HEAD") { return Palette.deletedText }
+        if ref.hasPrefix("tag:") { return Palette.modifiedText }
+        if ref.contains("/") { return Palette.renamedText }
+        return Palette.addedText
     }
 }
 

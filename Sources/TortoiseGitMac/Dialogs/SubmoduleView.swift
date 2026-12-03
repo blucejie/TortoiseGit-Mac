@@ -226,7 +226,7 @@ struct SubmoduleView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle")
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                     .foregroundStyle(.secondary)
                 TextField("仓库地址（URL 或本地路径）", text: $session.newURL)
                     .textFieldStyle(.roundedBorder)
@@ -261,20 +261,20 @@ struct SubmoduleView: View {
         let tint: Color = entry.state == " " ? .green : entry.state == "U" ? .red : .orange
         return HStack(spacing: 8) {
             Image(systemName: "shippingbox.fill")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(tint)
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.path)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                    .font(TGType.font(11.5, weight: isSelected ? .semibold : .regular))
                 HStack(spacing: 6) {
                     Text(entry.hash)
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(TGType.font(9, design: .monospaced))
                     Text(entry.stateLabel)
-                        .font(.system(size: 9))
+                        .font(TGType.font(9))
                         .foregroundStyle(tint)
                     if !entry.describe.isEmpty {
-                        Text(entry.describe).font(.system(size: 9))
+                        Text(entry.describe).font(TGType.font(9))
                     }
                 }
                 .foregroundStyle(.tertiary)
@@ -319,15 +319,15 @@ struct SubmoduleView: View {
     private var detailHeader: some View {
         HStack(spacing: 8) {
             Image(systemName: "arrow.left.arrow.right")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             Text(session.selectedPath ?? "差异详情")
-                .font(.system(size: 11, weight: .medium))
+                .font(TGType.font(11, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
             if let diff = session.diff, diff.isDirty {
                 Label("工作区有改动", systemImage: "pencil.circle.fill")
-                    .font(.system(size: 9))
+                    .font(TGType.font(9))
                     .foregroundStyle(.orange)
                     .help("子模块自己的工作区里有未提交的改动，这部分差异不属于主仓库")
             }
@@ -355,7 +355,7 @@ struct SubmoduleView: View {
                                emptyText: "这一侧还没有子模块",
                                tint: .orange)
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 11))
+                        .font(TGType.font(11))
                         .foregroundStyle(.tertiary)
                         .padding(.top, 40)
                     commitCard(title: "当前 · \(diff.toLabel)",
@@ -366,11 +366,11 @@ struct SubmoduleView: View {
 
                 HStack(spacing: 8) {
                     Text(diff.summary)
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(TGType.font(10.5, weight: .semibold))
                         .foregroundStyle(changeTint(diff.kind))
                     if let from = diff.from, let to = diff.to, from.hash != to.hash {
                         Text("\(from.shortHash) → \(to.shortHash)")
-                            .font(.system(size: 9.5, design: .monospaced))
+                            .font(TGType.font(9.5, design: .monospaced))
                             .foregroundStyle(.tertiary)
                             .textSelection(.enabled)
                     }
@@ -395,7 +395,7 @@ struct SubmoduleView: View {
 
                 if !(diff.from?.isAvailable ?? true) || !(diff.to?.isAvailable ?? true) {
                     Text("子模块里还没有这些提交，说明它没初始化或没同步。先点「更新全部」，再回来看具体提交信息。")
-                        .font(.system(size: 9.5))
+                        .font(TGType.font(9.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -410,28 +410,28 @@ struct SubmoduleView: View {
                             tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.system(size: 9, weight: .semibold))
+                .font(TGType.font(9, weight: .semibold))
                 .foregroundStyle(tint)
             if let commit {
                 Text(commit.hash)
-                    .font(.system(size: 9.5, design: .monospaced))
+                    .font(TGType.font(9.5, design: .monospaced))
                     .textSelection(.enabled)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(commit.displayTitle)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
                     if !commit.author.isEmpty {
-                        Text(commit.author).font(.system(size: 9))
+                        Text(commit.author).font(TGType.font(9))
                     }
                     if let date = commit.date {
-                        Text(DateFormat.relative(date)).font(.system(size: 9))
+                        Text(DateFormat.relative(date)).font(TGType.font(9))
                     }
                     if !commit.describeLabel.isEmpty {
                         Text(commit.describeLabel)
-                            .font(.system(size: 9))
+                            .font(TGType.font(9))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
                             .background(Capsule().fill(tint.opacity(0.14)))
@@ -440,7 +440,7 @@ struct SubmoduleView: View {
                 .foregroundStyle(.tertiary)
             } else {
                 Text(emptyText)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)

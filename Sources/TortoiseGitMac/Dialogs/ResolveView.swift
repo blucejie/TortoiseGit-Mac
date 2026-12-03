@@ -171,7 +171,7 @@ struct ResolveView: View {
             if session.busy { ProgressView().controlSize(.small) }
             if !session.conflicts.isEmpty {
                 Text("\(session.unresolvedBlocks) 个块未处理")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(session.unresolvedBlocks > 0 ? Color.orange : Color.green)
             }
             Spacer()
@@ -198,10 +198,10 @@ struct ResolveView: View {
                     let isSelected = session.selectedPath == entry.path
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 9))
+                            .font(TGType.font(9))
                             .foregroundStyle(.orange)
                         Text(entry.path)
-                            .font(.system(size: 10.5))
+                            .font(TGType.font(10.5))
                             .lineLimit(2)
                             .truncationMode(.middle)
                         Spacer(minLength: 0)
@@ -221,7 +221,7 @@ struct ResolveView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(session.selectedPath ?? "")
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(TGType.font(10.5, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
@@ -265,7 +265,7 @@ struct ResolveView: View {
                     case .text(let text):
                         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text(text)
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .font(TGType.font(10.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 4)
@@ -286,10 +286,10 @@ struct ResolveView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text("冲突块")
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(TGType.font(9.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text("我方 \(block.oursLines) 行 / 对方 \(block.theirsLines) 行")
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(TGType.font(9, design: .monospaced))
                     .foregroundStyle(.tertiary)
                 Spacer()
                 choiceButton("采用我方", .ours, block)
@@ -329,7 +329,7 @@ struct ResolveView: View {
         let flags = LineHighlighter.addedFlags(base: base, side: text)
         return VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: 9, weight: .semibold))
+                .font(TGType.font(9, weight: .semibold))
                 .foregroundStyle(active ? tint : .secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
@@ -339,7 +339,7 @@ struct ResolveView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                         Text(line.isEmpty ? " " : line)
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(TGType.font(10, design: .monospaced))
                             .textSelection(.enabled)
                             .padding(.horizontal, 4)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -368,7 +368,7 @@ struct ResolveView: View {
     private func readOnlyColumn(_ title: String, _ text: String, tint: Color) -> some View {
         VStack(spacing: 0) {
             Text(title)
-                .font(.system(size: 10, weight: .semibold))
+                .font(TGType.font(10, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 6)
@@ -376,7 +376,7 @@ struct ResolveView: View {
                 .background(tint.opacity(0.10))
             ScrollView([.vertical, .horizontal]) {
                 Text(text.isEmpty ? "（空）" : text)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6)
@@ -391,7 +391,7 @@ struct ResolveView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("这是将要写回文件的内容，可以直接改。")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("按选择重新生成") { session.refreshResult() }
@@ -400,7 +400,7 @@ struct ResolveView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             TextEditor(text: $session.resultText)
-                .font(.system(size: 11, design: .monospaced))
+                .font(TGType.font(11, design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .background(Color(nsColor: .textBackgroundColor))
         }

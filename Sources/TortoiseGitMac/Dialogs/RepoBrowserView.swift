@@ -156,7 +156,7 @@ struct RepoBrowserView: View {
             }
         } footer: {
             Text("\(session.entries.count) 项")
-                .font(.system(size: 10, design: .monospaced))
+                .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
             Spacer()
             if session.isLoading { ProgressView().controlSize(.small) }
@@ -178,10 +178,12 @@ struct RepoBrowserView: View {
                 Image(systemName: "arrow.up")
             }
             .disabled(session.path.isEmpty)
+            .accessibilityLabel("返回上一级目录")
+            .help("上一级目录")
 
             TextField("提交、分支或标签", text: $revisionField)
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 11, design: .monospaced))
+                .font(TGType.font(11, design: .monospaced))
                 .frame(width: 160)
                 .onSubmit { Task { await session.setRevision(revisionField) } }
 
@@ -205,7 +207,7 @@ struct RepoBrowserView: View {
 
             if let selected = session.selected {
                 Text(selected.isDirectory ? "目录" : selected.typeLabel)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
                 Button("复制对象哈希") {
                     NSPasteboard.general.clearContents()
@@ -228,14 +230,14 @@ struct RepoBrowserView: View {
             ForEach(Array(session.breadcrumbs.enumerated()), id: \.offset) { index, item in
                 if index > 0 {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8))
+                        .font(TGType.font(8))
                         .foregroundStyle(.quaternary)
                 }
                 Button(item.title) {
                     Task { await session.jump(to: item.path) }
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 10.5))
+                .font(TGType.font(10.5))
                 .foregroundStyle(index == session.breadcrumbs.count - 1 ? Color.primary : Color.accentColor)
             }
             Spacer()
@@ -259,16 +261,16 @@ struct RepoBrowserView: View {
         let selected = session.selected?.id == entry.id
         return HStack(spacing: 6) {
             Image(systemName: iconName(entry))
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(entry.isDirectory ? Color.accentColor : Color.secondary)
                 .frame(width: 14)
             Text(entry.name)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .lineLimit(1)
             Spacer(minLength: 4)
             if !entry.isDirectory {
                 Text(GitRepository.byteText(entry.size))
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(TGType.font(9, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
         }
@@ -306,12 +308,12 @@ struct RepoBrowserView: View {
         VStack(spacing: 0) {
             HStack {
                 Text(session.selected?.name ?? "预览")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(TGType.font(10.5, weight: .medium))
                     .lineLimit(1)
                 Spacer()
                 if session.previewTruncated {
                     Text("已截断")
-                        .font(.system(size: 9))
+                        .font(TGType.font(9))
                         .foregroundStyle(.orange)
                 }
             }
@@ -323,7 +325,7 @@ struct RepoBrowserView: View {
                 GeometryReader { geo in
                     ScrollView([.horizontal, .vertical]) {
                         Text(preview.isEmpty ? "（空文件）" : preview)
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(TGType.font(10.5, design: .monospaced))
                             .textSelection(.enabled)
                             .padding(8)
                             .frame(minWidth: geo.size.width,

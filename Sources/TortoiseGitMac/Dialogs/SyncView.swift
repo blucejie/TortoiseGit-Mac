@@ -254,21 +254,21 @@ struct SyncView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 20, weight: .light))
+                .font(TGType.font(20, weight: .light))
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(session.displayName)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(TGType.font(13, weight: .semibold))
 
                 HStack(spacing: 6) {
                     chip(session.snapshot?.branch ?? "detached HEAD",
-                         color: Color(red: 0.11, green: 0.55, blue: 0.24))
+                         color: Palette.addedText)
                     if let upstream = session.snapshot?.upstream {
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 9))
+                            .font(TGType.font(9))
                             .foregroundStyle(.tertiary)
-                        chip(upstream, color: Color(red: 0.16, green: 0.40, blue: 0.68))
+                        chip(upstream, color: Palette.renamedText)
                     } else {
                         chip("未设置上游", color: .secondary)
                     }
@@ -278,17 +278,17 @@ struct SyncView: View {
                     HStack(spacing: 10) {
                         Label("领先 \(snapshot.ahead)", systemImage: "arrow.up")
                             .foregroundStyle(snapshot.ahead > 0
-                                             ? Color(red: 0.72, green: 0.16, blue: 0.19) : .secondary)
+                                             ? Palette.deletedText : .secondary)
                         Label("落后 \(snapshot.behind)", systemImage: "arrow.down")
                             .foregroundStyle(snapshot.behind > 0
-                                             ? Color(red: 0.11, green: 0.55, blue: 0.24) : .secondary)
+                                             ? Palette.addedText : .secondary)
                         if !snapshot.entries.filter({ $0.kind != .ignored }).isEmpty {
                             Label("\(snapshot.entries.filter { $0.kind != .ignored }.count) 个未提交变更",
                                   systemImage: "pencil")
-                                .foregroundStyle(Color(red: 0.80, green: 0.48, blue: 0.10))
+                                .foregroundStyle(Palette.modifiedText)
                         }
                     }
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                 }
             }
             Spacer()
@@ -297,7 +297,7 @@ struct SyncView: View {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text(busyLabel)
-                        .font(.system(size: 10.5))
+                        .font(TGType.font(10.5))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -312,7 +312,7 @@ struct SyncView: View {
 
     private func chip(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 10, weight: .medium))
+            .font(TGType.font(10, weight: .medium))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(Capsule().fill(color.opacity(0.16)))
@@ -325,11 +325,11 @@ struct SyncView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("远程")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(TGType.font(10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 if session.remotes.isEmpty {
                     Text("还没有配置任何远程仓库")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.tertiary)
                 }
                 Spacer()
@@ -341,7 +341,7 @@ struct SyncView: View {
                     Label("添加远程…", systemImage: "plus.circle")
                 }
                 .buttonStyle(.borderless)
-                .font(.system(size: 10.5))
+                .font(TGType.font(10.5))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
@@ -349,19 +349,19 @@ struct SyncView: View {
             ForEach(session.remotes) { remote in
                 HStack(spacing: 8) {
                     Image(systemName: "externaldrive")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                     Text(remote.name)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(TGType.font(11, weight: .medium))
                     Text(remote.displayURL)
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(TGType.font(10, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
                     if remote.fetchURL != remote.pushURL {
                         Text("push 与 fetch 不同")
-                            .font(.system(size: 9))
+                            .font(TGType.font(9))
                             .foregroundStyle(.orange)
                     }
                     Spacer()
@@ -369,13 +369,13 @@ struct SyncView: View {
                         authSession = session.authSession(for: remote)
                     }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .help("查看 / 设置这个远程的凭据：HTTPS 存 Token 到钥匙串，SSH 检查 ~/.ssh")
                     Button("拉取引用") {
                         Task { await session.pruneRemote(remote) }
                     }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .disabled(session.busy.isRunning)
                     .help("只从该远程取引用并清理已删除的分支")
                 }
@@ -451,7 +451,7 @@ struct SyncView: View {
     private func remoteEditSheet(_ remote: RemoteInfo) -> some View {
         VStack(spacing: 12) {
             Text("修改 \(remote.name) 的 URL")
-                .font(.system(size: 12, weight: .semibold))
+                .font(TGType.font(12, weight: .semibold))
             TextField("URL", text: $editURL)
                 .textFieldStyle(.roundedBorder)
             HStack {
@@ -474,7 +474,7 @@ struct SyncView: View {
     private func renameSheet(_ remote: RemoteInfo) -> some View {
         VStack(spacing: 12) {
             Text("重命名远程 \(remote.name)")
-                .font(.system(size: 12, weight: .semibold))
+                .font(TGType.font(12, weight: .semibold))
             TextField("新名字", text: $renameText)
                 .textFieldStyle(.roundedBorder)
             HStack {
@@ -561,19 +561,19 @@ struct SyncView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.up.circle")
-                    .font(.system(size: 16, weight: .light))
+                    .font(TGType.font(16, weight: .light))
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("推送")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(TGType.font(13, weight: .semibold))
                     Text(session.displayName)
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if let upstream = session.snapshot?.upstream {
                     Text("上游 \(upstream)")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -581,8 +581,8 @@ struct SyncView: View {
             if session.snapshot?.upstream == nil {
                 Label("当前分支还没有上游，第一次推送要勾上「设置上游」，否则 git 会报 has no upstream branch。",
                       systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color(red: 0.80, green: 0.48, blue: 0.10))
+                    .font(TGType.font(10))
+                    .foregroundStyle(Palette.modifiedText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -593,7 +593,7 @@ struct SyncView: View {
                     fieldLabel("远程")
                     if session.remotes.isEmpty {
                         Text("还没有远程仓库，先在同步窗口添加")
-                            .font(.system(size: 11))
+                            .font(TGType.font(11))
                             .foregroundStyle(.tertiary)
                     } else {
                         Picker("", selection: remoteBinding) {
@@ -627,7 +627,7 @@ struct SyncView: View {
                        isOn: $session.pushOptions.forceWithLease)
                 HStack(spacing: 8) {
                     Text("标签")
-                        .font(.system(size: 11))
+                        .font(TGType.font(11))
                     Picker("", selection: $session.pushOptions.tags) {
                         ForEach(PushOptions.Tags.allCases) { Text($0.label).tag($0) }
                     }
@@ -635,22 +635,22 @@ struct SyncView: View {
                     .frame(width: 260, alignment: .leading)
                 }
             }
-            .font(.system(size: 11))
+            .font(TGType.font(11))
             .toggleStyle(.checkbox)
 
             if session.pushOptions.forceWithLease {
                 Label("强制推送会用本地历史覆盖远端同名分支，别人已推的提交会丢。",
                       systemImage: "exclamationmark.octagon")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.19))
+                    .font(TGType.font(10))
+                    .foregroundStyle(Palette.deletedText)
             }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("命令预览")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(TGType.font(10, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text(session.pushOptions.displayCommand)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(TGType.font(10.5, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -661,8 +661,8 @@ struct SyncView: View {
             HStack(spacing: 8) {
                 if normalPushBlocked {
                     Label("这次普通推送会被拒，见上方提示", systemImage: "hand.raised.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color(red: 0.80, green: 0.48, blue: 0.10))
+                        .font(TGType.font(10))
+                        .foregroundStyle(Palette.modifiedText)
                 }
                 Spacer()
                 Button("取消") { showPushSheet = false }
@@ -719,7 +719,7 @@ struct SyncView: View {
         if let pf = session.preflight {
             if pf.remoteExists && !pf.sharesHistory {
                 notice(icon: "exclamationmark.triangle.fill",
-                       tint: Color(red: 0.72, green: 0.16, blue: 0.19),
+                       tint: Palette.deletedText,
                        title: "远端 \(pf.remoteRef) 与本地没有共同祖先",
                        detail: "远端的 \(pf.behind) 个提交是另外初始化的（GitHub 建仓时生成的 LICENSE / README 之类），本地历史里没有它。普通推送会被 git 以 non-fast-forward 拒绝：合并进来能保住那些文件，强制推送则用本地历史覆盖它。") {
                     HStack(spacing: 8) {
@@ -736,7 +736,7 @@ struct SyncView: View {
                 }
             } else if pf.remoteExists && pf.sharesHistory && pf.behind > 0 {
                 notice(icon: "arrow.down.circle.fill",
-                       tint: Color(red: 0.80, green: 0.48, blue: 0.10),
+                       tint: Palette.modifiedText,
                        title: "远端比本地多 \(pf.behind) 个提交",
                        detail: "直接推会被拒（non-fast-forward）。先关掉面板点「拉取并合并」，或者确认要覆盖远端时勾上强制推送。") {
                     Button("改用强制推送") { session.pushOptions.forceWithLease = true }
@@ -744,12 +744,12 @@ struct SyncView: View {
                 }
             } else if !pf.remoteExists {
                 notice(icon: "plus.circle.fill",
-                       tint: Color(red: 0.16, green: 0.40, blue: 0.68),
+                       tint: Palette.renamedText,
                        title: "远端还没有 \(pf.remoteRef)",
                        detail: "这次推送会在远端新建这个分支。") { EmptyView() }
             } else if pf.ahead == 0 {
                 notice(icon: "checkmark.circle.fill",
-                       tint: Color(red: 0.11, green: 0.55, blue: 0.24),
+                       tint: Palette.addedText,
                        title: "本地没有可推的提交",
                        detail: "\(pf.remoteRef) 已包含本地全部提交。") { EmptyView() }
             }
@@ -763,10 +763,10 @@ struct SyncView: View {
                                        @ViewBuilder actions: () -> Actions) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(title, systemImage: icon)
-                .font(.system(size: 11, weight: .medium))
+                .font(TGType.font(11, weight: .medium))
                 .foregroundStyle(tint)
             Text(detail)
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             actions()
@@ -778,14 +778,14 @@ struct SyncView: View {
     }
 
     private func lineColor(_ line: SyncSession.OutputLine) -> Color {
-        if line.isError { return Color(red: 0.72, green: 0.16, blue: 0.19) }
-        if line.isHint { return Color(red: 0.80, green: 0.48, blue: 0.10) }
+        if line.isError { return Palette.deletedText }
+        if line.isHint { return Palette.modifiedText }
         return .primary
     }
 
     private func fieldLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11))
+            .font(TGType.font(11))
             .foregroundStyle(.secondary)
             .gridColumnAlignment(.trailing)
     }
@@ -816,16 +816,16 @@ struct SyncView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("命令输出")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(TGType.font(10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if let result = session.lastResult {
                     Label(result.ok ? "成功" : "失败",
                           systemImage: result.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(result.ok
-                                         ? Color(red: 0.11, green: 0.55, blue: 0.24)
-                                         : Color(red: 0.72, green: 0.16, blue: 0.19))
+                                         ? Palette.addedText
+                                         : Palette.deletedText)
                 }
             }
             .padding(.horizontal, 12)
@@ -838,13 +838,13 @@ struct SyncView: View {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         if session.output.isEmpty {
                             Text("点击上方按钮执行同步操作，命令输出会显示在这里。")
-                                .font(.system(size: 11))
+                                .font(TGType.font(11))
                                 .foregroundStyle(.tertiary)
                                 .padding(12)
                         }
                         ForEach(session.output) { line in
                             Text(line.text)
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .font(TGType.font(10.5, design: .monospaced))
                                 .foregroundStyle(lineColor(line))
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)

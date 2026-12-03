@@ -148,11 +148,11 @@ struct ReflogView: View {
     private var searchBar: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             TextField("过滤操作或提交号", text: $session.filter)
                 .textFieldStyle(.plain)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
             Spacer()
         }
         .padding(.horizontal, 10)
@@ -175,19 +175,19 @@ struct ReflogView: View {
         let isSelected = session.selected?.id == entry.id
         return HStack(spacing: 8) {
             Text(entry.shortHash)
-                .font(.system(size: 10, design: .monospaced))
+                .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .frame(width: 62, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.action)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                    .font(TGType.font(11, weight: isSelected ? .semibold : .regular))
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     Text(entry.selector)
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(TGType.font(9, design: .monospaced))
                     if let date = entry.date {
                         Text(GraphView.dateText(date))
-                            .font(.system(size: 9))
+                            .font(TGType.font(9))
                     }
                 }
                 .foregroundStyle(.tertiary)
@@ -218,14 +218,14 @@ struct ReflogView: View {
             if let entry = session.selected {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.action)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(TGType.font(12, weight: .semibold))
                         .lineLimit(2)
                     Text("\(entry.selector) · \(entry.shortHash)")
-                        .font(.system(size: 9.5, design: .monospaced))
+                        .font(TGType.font(9.5, design: .monospaced))
                         .foregroundStyle(.tertiary)
                     if !entry.subject.isEmpty {
                         Text(entry.subject)
-                            .font(.system(size: 10))
+                            .font(TGType.font(10))
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                     }

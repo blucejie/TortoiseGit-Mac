@@ -158,7 +158,7 @@ struct BranchView: View {
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
             Text(session.current.map { "当前：\($0)" } ?? "分离 HEAD")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             Spacer()
             Button("删除") {
@@ -196,7 +196,7 @@ struct BranchView: View {
         }
         .sheet(item: $renaming) { branch in
             VStack(alignment: .leading, spacing: 12) {
-                Text("重命名分支").font(.system(size: 12, weight: .semibold))
+                Text("重命名分支").font(TGType.font(12, weight: .semibold))
                 TextField("新名称", text: $renameText)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 260)
@@ -228,14 +228,14 @@ struct BranchView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle")
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                     .foregroundStyle(.secondary)
                 TextField("新分支名称", text: $session.newName)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 180)
                     .onSubmit { Task { await session.create() } }
                 Text("起点")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                 Picker("", selection: $session.newStartPoint) {
                     Text("HEAD（当前）").tag("")
@@ -247,7 +247,7 @@ struct BranchView: View {
                 .frame(width: 190)
                 Toggle("创建后切换", isOn: $session.checkoutAfterCreate)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                 Button("创建") { Task { await session.create() } }
                     .disabled(session.newName.trimmingCharacters(in: .whitespaces).isEmpty || session.busy)
                 Spacer()
@@ -277,7 +277,7 @@ struct BranchView: View {
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 9.5, weight: .semibold))
+            .font(TGType.font(9.5, weight: .semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
@@ -290,35 +290,35 @@ struct BranchView: View {
         return HStack(spacing: 8) {
             Image(systemName: branch.isCurrent ? "arrow.right.circle.fill"
                   : branch.isRemote ? "cloud" : "arrow.triangle.branch")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(branch.isCurrent ? Color.accentColor : Color.secondary)
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(branch.name)
-                        .font(.system(size: 11.5, weight: branch.isCurrent ? .semibold : .regular))
+                        .font(TGType.font(11.5, weight: branch.isCurrent ? .semibold : .regular))
                     if branch.isCurrent, let sync = session.syncState {
                         if sync.ahead > 0 {
                             Text("↑\(sync.ahead)")
-                                .font(.system(size: 9, design: .monospaced))
+                                .font(TGType.font(9, design: .monospaced))
                                 .foregroundStyle(.orange)
                         }
                         if sync.behind > 0 {
                             Text("↓\(sync.behind)")
-                                .font(.system(size: 9, design: .monospaced))
+                                .font(TGType.font(9, design: .monospaced))
                                 .foregroundStyle(.blue)
                         }
                     }
                 }
                 HStack(spacing: 6) {
                     Text(branch.shortHash)
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(TGType.font(9, design: .monospaced))
                     if let upstream = branch.upstream {
                         Text("→ \(upstream)")
-                            .font(.system(size: 9))
+                            .font(TGType.font(9))
                     }
                     Text(branch.subject)
-                        .font(.system(size: 9))
+                        .font(TGType.font(9))
                         .lineLimit(1)
                 }
                 .foregroundStyle(.tertiary)
@@ -326,7 +326,7 @@ struct BranchView: View {
             Spacer(minLength: 0)
             if let date = branch.lastCommitDate {
                 Text(BlameView.relative(date))
-                    .font(.system(size: 9))
+                    .font(TGType.font(9))
                     .foregroundStyle(.quaternary)
             }
         }

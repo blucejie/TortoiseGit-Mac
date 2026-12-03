@@ -89,7 +89,7 @@ struct ExportView: View {
                     .frame(width: 220)
                 }
                 Text("导出的是该版本里被 git 跟踪的文件，未提交的改动不会包含在内。")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 100)
                 if !session.output.isEmpty {

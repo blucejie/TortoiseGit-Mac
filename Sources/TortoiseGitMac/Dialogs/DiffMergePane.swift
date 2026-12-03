@@ -140,19 +140,19 @@ struct DiffMergePaneView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Image(systemName: "arrow.triangle.merge")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             Text("合并结果")
-                .font(.system(size: 11, weight: .medium))
+                .font(TGType.font(11, weight: .medium))
             if pane.hasConflicts {
                 Text(pane.unresolvedBlocks > 0
                      ? "\(pane.unresolvedBlocks) / \(pane.blocks.count) 块未决定"
                      : "\(pane.blocks.count) 块已全部决定")
-                    .font(.system(size: 9.5, design: .monospaced))
+                    .font(TGType.font(9.5, design: .monospaced))
                     .foregroundStyle(pane.unresolvedBlocks > 0 ? Color.orange : Color.green)
             } else {
                 Text("这个文件没有冲突标记")
-                    .font(.system(size: 9.5))
+                    .font(TGType.font(9.5))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -172,6 +172,7 @@ struct DiffMergePaneView: View {
             }
             .buttonStyle(.borderless)
             .help("收起合并面板（不保存）")
+            .accessibilityLabel("收起合并面板")
         }
         .controlSize(.small)
         .padding(.horizontal, 10)
@@ -195,14 +196,14 @@ struct DiffMergePaneView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text("#\(index + 1)")
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .font(TGType.font(9, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.secondary)
                 Text("我方 \(block.oursLines) 行 / 对方 \(block.theirsLines) 行")
-                    .font(.system(size: 9))
+                    .font(TGType.font(9))
                     .foregroundStyle(.tertiary)
                 Spacer(minLength: 0)
                 Text(choiceLabel(block.choice))
-                    .font(.system(size: 9))
+                    .font(TGType.font(9))
                     .foregroundStyle(block.choice == .unresolved ? Color.orange : Color.green)
             }
             HStack(spacing: 4) {
@@ -215,7 +216,7 @@ struct DiffMergePaneView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(previewLines(block), id: \.self) { line in
                         Text(line.isEmpty ? " " : line)
-                            .font(.system(size: 9, design: .monospaced))
+                            .font(TGType.font(9, design: .monospaced))
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .foregroundStyle(.secondary)
@@ -259,14 +260,14 @@ struct DiffMergePaneView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text("这是将要写回文件的内容，可以直接改。")
-                    .font(.system(size: 9.5))
+                    .font(TGType.font(9.5))
                     .foregroundStyle(.secondary)
                 Spacer()
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             TextEditor(text: $pane.resultText)
-                .font(.system(size: 11, design: .monospaced))
+                .font(TGType.font(11, design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .background(Color(nsColor: .textBackgroundColor))
         }

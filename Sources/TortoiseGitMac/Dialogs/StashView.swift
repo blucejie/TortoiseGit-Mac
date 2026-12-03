@@ -160,17 +160,17 @@ struct StashView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle")
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                     .foregroundStyle(.secondary)
                 TextField("储藏说明（可留空）", text: $session.newMessage)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 240)
                 Toggle("包含未跟踪文件", isOn: $session.includeUntracked)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                 Toggle("保留暂存区", isOn: $session.keepIndex)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                 Spacer()
                 Button("储藏当前改动") { Task { await session.push() } }
                     .disabled(session.busy)
@@ -202,20 +202,20 @@ struct StashView: View {
         let isSelected = session.selectedIndex == stash.index
         return HStack(spacing: 8) {
             Text("\(stash.index)")
-                .font(.system(size: 9, design: .monospaced))
+                .font(TGType.font(9, design: .monospaced))
                 .foregroundStyle(.tertiary)
                 .frame(width: 16, alignment: .trailing)
             Image(systemName: "tray.full")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(stash.message)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                    .font(TGType.font(11, weight: isSelected ? .semibold : .regular))
                     .lineLimit(2)
                 HStack(spacing: 6) {
-                    Text(stash.selector).font(.system(size: 9, design: .monospaced))
+                    Text(stash.selector).font(TGType.font(9, design: .monospaced))
                     if !stash.branch.isEmpty {
-                        Text("分支 \(stash.branch)").font(.system(size: 9))
+                        Text("分支 \(stash.branch)").font(TGType.font(9))
                     }
                 }
                 .foregroundStyle(.tertiary)
@@ -242,7 +242,7 @@ struct StashView: View {
         VStack(spacing: 0) {
             HStack {
                 Text(session.selected?.message ?? "选择一条储藏")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(TGType.font(10.5, weight: .medium))
                     .lineLimit(1)
                 Spacer()
                 if session.detailLoading { ProgressView().controlSize(.small) }

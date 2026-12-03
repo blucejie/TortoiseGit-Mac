@@ -1,43 +1,46 @@
 import SwiftUI
 import TGitKit
 
-/// 双栏差异视图的统一配色与图标。
-/// 集中管理，保证独立窗口与各处内嵌预览的观感一致。
+/// 双栏差异视图的配色入口。
+///
+/// 实际取值都在 `Palette`：差异视图、日志、同步、提交这些窗口的「新增绿 / 删除红 /
+/// 重命名蓝」必须是同一个颜色，否则并排看两个窗口会觉得是两套系统。
+/// 这里只保留差异视图特有的语义命名，值全部转发，改配色只需动 `Palette` 一处。
 enum DiffTheme {
     // MARK: - 行背景
 
     /// 删除行（旧文件侧）
-    static let deletedBackground = Color(red: 0.78, green: 0.20, blue: 0.22).opacity(0.13)
+    static let deletedBackground = Palette.deletedBackground
     /// 新增行（新文件侧）
-    static let addedBackground = Color(red: 0.13, green: 0.60, blue: 0.28).opacity(0.14)
-    /// 配对行缺失一侧的填充（对应 TortoiseGitMerge 的灰色空格）
-    static let emptyCellFill = Color(nsColor: .controlBackgroundColor).opacity(0.5)
+    static let addedBackground = Palette.addedBackground
+    /// 配对行缺失一侧的填充
+    static let emptyCellFill = Palette.emptyCellFill
 
     // MARK: - 词级高亮（比整行更深，标出具体改动的词）
 
-    static let inlineDeleted = Color(red: 0.78, green: 0.20, blue: 0.22).opacity(0.32)
-    static let inlineAdded = Color(red: 0.13, green: 0.60, blue: 0.28).opacity(0.34)
+    static let inlineDeleted = Palette.inlineDeleted
+    static let inlineAdded = Palette.inlineAdded
 
     // MARK: - 文本颜色
 
-    static let addedText = Color(red: 0.11, green: 0.55, blue: 0.24)
-    static let deletedText = Color(red: 0.72, green: 0.16, blue: 0.19)
-    static let renameText = Color(red: 0.16, green: 0.40, blue: 0.68)
-    static let modifiedText = Color(red: 0.80, green: 0.48, blue: 0.10)
+    static let addedText = Palette.addedText
+    static let deletedText = Palette.deletedText
+    static let renameText = Palette.renamedText
+    static let modifiedText = Palette.modifiedText
 
     /// 空白字符标记（`·` 与 `→`）。用中性灰，既能看见又不至于把代码本身淹没。
     static let whitespaceMarker = Color(nsColor: .tertiaryLabelColor)
 
     // MARK: - 查找高亮
 
-    static let findHighlight = Color.yellow.opacity(0.45)
+    static let findHighlight = Palette.findHighlight
     /// 当前命中的那一个，加深以便区分
-    static let findHighlightCurrent = Color.orange.opacity(0.55)
+    static let findHighlightCurrent = Palette.findHighlightCurrent
 
     // MARK: - hunk 头
 
-    static let hunkHeaderText = Color(red: 0.29, green: 0.36, blue: 0.52)
-    static let hunkHeaderBackground = Color(red: 0.29, green: 0.36, blue: 0.52).opacity(0.10)
+    static let hunkHeaderText = Palette.hunkHeaderText
+    static let hunkHeaderBackground = Palette.hunkHeaderBackground
 
     // MARK: - 图标
 

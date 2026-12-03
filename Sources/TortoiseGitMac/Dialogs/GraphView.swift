@@ -300,7 +300,7 @@ struct GraphView: View {
         } footer: {
             if session.hasMore {
                 Text("仅显示最近 400 个提交")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -327,19 +327,21 @@ struct GraphView: View {
     private var searchBar: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             TextField("搜索提交信息、作者或哈希", text: $session.filter)
                 .textFieldStyle(.plain)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
             if !session.filter.isEmpty {
                 Button {
                     session.filter = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 10))
+                    Image(systemName: "xmark.circle.fill").font(TGType.font(10))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
+                .help("清除搜索")
+                .accessibilityLabel("清除搜索")
             }
         }
         .padding(.horizontal, 10)
@@ -367,11 +369,11 @@ struct GraphView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(row.commit.subject)
-                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                        .font(TGType.font(11.5, weight: isSelected ? .semibold : .regular))
                         .lineLimit(1)
                     ForEach(Array(session.decorations(row.commit).enumerated()), id: \.offset) { _, tag in
                         Text(tag.text)
-                            .font(.system(size: 8.5, weight: .medium))
+                            .font(TGType.font(8.5, weight: .medium))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
                             .background(tag.isHead ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
@@ -381,7 +383,7 @@ struct GraphView: View {
                     Spacer(minLength: 0)
                 }
                 Text("\(row.commit.authorName) · \(row.commit.shortHash) · \(BlameView.relative(row.commit.committerDate))")
-                    .font(.system(size: 9.5))
+                    .font(TGType.font(9.5))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
@@ -460,21 +462,21 @@ struct GraphView: View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.left.arrow.right.circle.fill")
                 .foregroundStyle(Color.accentColor)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
             Text("对比模式")
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(TGType.font(10.5, weight: .semibold))
             if let range = session.comparisonRange {
                 Text("\(String(range.older.prefix(8))) ↔ \(String(range.newer.prefix(8)))")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
             if !session.compareDiff.isEmpty {
                 Text("\(session.compareDiff.files.count) 个文件 · +\(session.compareDiff.totalAdded) −\(session.compareDiff.totalDeleted)")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
             Text("⌘ 点击其他提交可更换对比对象")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.tertiary)
             Spacer()
             Button {
@@ -484,7 +486,7 @@ struct GraphView: View {
                     Image(systemName: "xmark.circle.fill")
                     Text("退出对比")
                 }
-                .font(.system(size: 10))
+                .font(TGType.font(10))
             }
             .buttonStyle(.borderless)
         }
@@ -498,18 +500,18 @@ struct GraphView: View {
             if let commit = session.selected {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(commit.subject)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(TGType.font(12, weight: .semibold))
                         .lineLimit(2)
                     Text("\(commit.authorName) <\(commit.authorEmail)>")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                     Text("\(commit.shortHash) · \(Self.dateText(commit.committerDate))"
                          + (commit.parents.count > 1 ? " · 合并提交（\(commit.parents.count) 个父提交）" : ""))
-                        .font(.system(size: 9.5, design: .monospaced))
+                        .font(TGType.font(9.5, design: .monospaced))
                         .foregroundStyle(.tertiary)
                     if !commit.body.isEmpty {
                         Text(commit.body)
-                            .font(.system(size: 10.5))
+                            .font(TGType.font(10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(6)
                             .textSelection(.enabled)
@@ -519,7 +521,7 @@ struct GraphView: View {
                             HStack(spacing: 4) {
                                 ForEach(session.selectedFiles) { file in
                                     Text("\(file.change.rawValue) \(file.path)")
-                                        .font(.system(size: 9, design: .monospaced))
+                                        .font(TGType.font(9, design: .monospaced))
                                         .padding(.horizontal, 4)
                                         .padding(.vertical, 1)
                                         .background(Color.secondary.opacity(0.10),
@@ -555,7 +557,7 @@ struct GraphView: View {
             if session.detailLoading {
                 VStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("读取差异…").font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text("读取差异…").font(TGType.font(10)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -588,7 +590,7 @@ struct GraphCell: View {
 
             func color(_ lane: Int) -> Color {
                 let c = CommitGraph.color(for: lane)
-                return Color(red: c.r, green: c.g, blue: c.b)
+                return Palette.lane(c.r, c.g, c.b)
             }
 
             // 上半段：本行之前存在的泳道

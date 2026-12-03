@@ -87,9 +87,9 @@ struct PropertiesView: View {
                 .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(TGType.font(13, weight: .semibold))
                 Text(session.path)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .lineLimit(2)
@@ -101,18 +101,18 @@ struct PropertiesView: View {
     private func section(_ name: String, _ items: [GitRepository.PropertyItem]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(name)
-                .font(.system(size: 10, weight: .semibold))
+                .font(TGType.font(10, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     HStack(alignment: .top, spacing: 10) {
                         Text(item.key)
-                            .font(.system(size: 11))
+                            .font(TGType.font(11))
                             .foregroundStyle(.secondary)
                             .frame(width: 96, alignment: .trailing)
                         Text(item.value)
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(TGType.font(11, design: .monospaced))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

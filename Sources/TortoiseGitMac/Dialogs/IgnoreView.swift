@@ -94,7 +94,7 @@ struct IgnoreView: View {
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
             Text("\(session.selectedPaths.count) 项已选")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             Spacer()
             Button("忽略") { Task { await session.apply() } }
@@ -112,20 +112,20 @@ struct IgnoreView: View {
             HStack(spacing: 8) {
                 Toggle("使用自定义规则", isOn: $session.useCustomPattern)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                 TextField(session.suggestedPattern.isEmpty ? "/路径" : session.suggestedPattern, text: $session.pattern)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(TGType.font(11, design: .monospaced))
                     .frame(width: 240)
                     .disabled(!session.useCustomPattern)
                 if !session.useCustomPattern && !session.suggestedPattern.isEmpty {
                     Text("将写入：\(session.suggestedPattern)")
-                        .font(.system(size: 9.5, design: .monospaced))
+                        .font(TGType.font(9.5, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             }
             Text("已跟踪的文件即使写了规则也不会生效，所以「忽略」会同时把它们从索引里移除（磁盘文件保留）。")
-                .font(.system(size: 9.5))
+                .font(TGType.font(9.5))
                 .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 12)
@@ -158,15 +158,15 @@ struct IgnoreView: View {
             .labelsHidden()
 
             Image(systemName: entry.kind == .untracked ? "questionmark.square.dashed" : "doc.text")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .frame(width: 14)
             Text(entry.path)
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .lineLimit(1)
             Spacer(minLength: 4)
             Text(entry.statusText)
-                .font(.system(size: 9.5))
+                .font(TGType.font(9.5))
                 .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 12)

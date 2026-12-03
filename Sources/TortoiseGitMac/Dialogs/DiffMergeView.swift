@@ -154,7 +154,7 @@ struct DiffMergeView: View {
     private var findBar: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(.secondary)
 
             TextField("查找", text: Binding(
@@ -162,13 +162,13 @@ struct DiffMergeView: View {
                 set: { state.setFindQuery($0) }
             ))
             .textFieldStyle(.roundedBorder)
-            .font(.system(size: 11))
+            .font(TGType.font(11))
             .frame(width: 170)
             .focused($findFocused)
             .onSubmit { state.nextMatch() }
 
             Text(state.matchSummary)
-                .font(.system(size: 10, design: .monospaced))
+                .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 46, alignment: .leading)
                 .monospacedDigit()
@@ -178,20 +178,23 @@ struct DiffMergeView: View {
             }
             .buttonStyle(.borderless)
             .disabled(state.findMatchRowIDs.isEmpty)
-            .help("上一个（⇧↩）")
+            .help("上一个匹配（⇧↩）")
+            .accessibilityLabel("上一个匹配")
 
             Button { state.nextMatch() } label: {
                 Image(systemName: "chevron.down")
             }
             .buttonStyle(.borderless)
             .disabled(state.findMatchRowIDs.isEmpty)
-            .help("下一个（↩）")
+            .help("下一个匹配（↩）")
+            .accessibilityLabel("下一个匹配")
 
             Button { state.closeFind() } label: {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.borderless)
-            .help("关闭（Esc）")
+            .help("关闭查找（Esc）")
+            .accessibilityLabel("关闭查找")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
@@ -359,7 +362,7 @@ struct MergeRowView: View {
 
     private var hunkHeader: some View {
         Text(row.header ?? "")
-            .font(.system(size: 10.5, design: .monospaced))
+            .font(TGType.font(10.5, design: .monospaced))
             .foregroundStyle(DiffTheme.hunkHeaderText)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -371,7 +374,7 @@ struct MergeRowView: View {
 
     private var markerRow: some View {
         Text(row.header ?? "")
-            .font(.system(size: 10.5))
+            .font(TGType.font(10.5))
             .foregroundStyle(.secondary)
             .frame(width: paneWidth * 2, alignment: .center)
             .padding(.vertical, 6)
@@ -593,7 +596,7 @@ struct MergeRowView: View {
             return side == .old ? cell.line.oldLine : cell.line.newLine
         }()
         return Text(value.map(String.init) ?? "")
-            .font(.system(size: 10, design: .monospaced))
+            .font(TGType.font(10, design: .monospaced))
             .foregroundStyle(.tertiary)
             .frame(width: Self.lineNumberWidth - 4, alignment: .trailing)
             .padding(.trailing, 4)
@@ -758,11 +761,11 @@ struct DiffFileListView: View {
         let isSelected = (selectedID ?? files.first?.id) == file.id
         return HStack(spacing: 6) {
             Image(systemName: DiffTheme.iconName(for: file.file))
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .foregroundStyle(DiffTheme.iconColor(for: file.file))
 
             Text(file.file.displayPath)
-                .font(.system(size: 11, design: .monospaced))
+                .font(TGType.font(11, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
 
@@ -770,12 +773,12 @@ struct DiffFileListView: View {
 
             if file.file.addedCount > 0 {
                 Text("+\(file.file.addedCount)")
-                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .font(TGType.font(9.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(DiffTheme.addedText)
             }
             if file.file.deletedCount > 0 {
                 Text("-\(file.file.deletedCount)")
-                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .font(TGType.font(9.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(DiffTheme.deletedText)
             }
         }

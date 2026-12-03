@@ -98,6 +98,34 @@ final class StatusEngineParseTests: XCTestCase {
         XCTAssertNil(dirs["/tmp/repo/x"], "只有被忽略的文件不该给目录打角标")
         XCTAssertNil(dirs["/tmp/repo"], "仓库根不打角标")
     }
+
+    // MARK: - 分支头
+
+    func testBranchHeaderParsesNameAndAheadBehind() {
+        let data = porcelain([
+            "# branch.oid 3f2a1c",
+            "# branch.head feature/workbench",
+            "# branch.upstream origin/feature/workbench",
+            "# branch.ab +3 -1",
+            "1 .M N... 100644 100644 100644 aaa bbb src/main.swift",
+        ])
+        let head = StatusEngine.parseBranchHeader(data)
+        XCTAssertEqual(head.branch, "feature/workbench")
+        XCTAssertEqual(head.upstream, "origin/feature/workbench")
+        XCTAssertEqual(head.ahead, 3)
+        XCTAssertEqual(head.behind, 1)
+    }
+
+    func testBranchHeaderDetachedHeadIsNil() {
+        let data = porcelain([
+            "# branch.oid 3f2a1c",
+            "# branch.head (detached)",
+        ])
+        let head = StatusEngine.parseBranchHeader(data)
+        XCTAssertNil(head.branch, "分离头指针没有分支名，不能显示成 (detached)")
+        XCTAssertNil(head.upstream)
+        XCTAssertEqual(head.ahead, 0)
+    }
 }
 
 /// 索引的写入 / 读取 / 二分查找。

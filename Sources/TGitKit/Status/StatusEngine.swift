@@ -12,6 +12,12 @@ public struct RepoStatus: Sendable {
     public let duration: TimeInterval
     /// `git status` 的原始退出码，用于诊断
     public let exitCode: Int32
+    /// 当前分支（分离头指针时为 nil）
+    public let branch: String?
+    /// 上游分支全名（`origin/main`），没设上游时为 nil
+    public let upstream: String?
+    public let ahead: Int
+    public let behind: Int
 
     public var totalEntries: Int { fileStates.count + directoryStates.count }
 
@@ -20,6 +26,28 @@ public struct RepoStatus: Sendable {
         var merged = directoryStates
         for (path, state) in fileStates { merged[path] = state }
         return merged
+    }
+
+    public init(root: URL,
+                fileStates: [String: OverlayState],
+                directoryStates: [String: OverlayState],
+                generatedAt: Date,
+                duration: TimeInterval,
+                exitCode: Int32,
+                branch: String? = nil,
+                upstream: String? = nil,
+                ahead: Int = 0,
+                behind: Int = 0) {
+        self.root = root
+        self.fileStates = fileStates
+        self.directoryStates = directoryStates
+        self.generatedAt = generatedAt
+        self.duration = duration
+        self.exitCode = exitCode
+        self.branch = branch
+        self.upstream = upstream
+        self.ahead = ahead
+        self.behind = behind
     }
 }
 
@@ -46,13 +74,49 @@ public actor StatusEngine {
 
         let parsed = Self.parse(porcelainV2: result.stdout, rootPath: rootPath)
         let directories = Self.aggregateDirectories(fileStates: parsed, rootPath: rootPath)
+        let head = Self.parseBranchHeader(result.stdout)
 
         return RepoStatus(root: root,
                           fileStates: parsed,
                           directoryStates: directories,
                           generatedAt: Date(),
                           duration: result.duration,
-                          exitCode: result.exitCode)
+                          exitCode: result.exitCode,
+                          branch: head.branch,
+                          upstream: head.upstream,
+                          ahead: head.ahead,
+                          behind: head.behind)
+    }
+
+    /// 从同一份 porcelain v2 输出里取分支信息（`--branch` 已由 GitExecutor 打开）。
+    ///
+    /// 与 `StatusSnapshotParser` 的分支解析保持同一套规则，但这里只切 `#` 开头的头记录，
+    /// 不重复解析文件条目——扫描路径对文件状态已经解析过一遍了。
+    static func parseBranchHeader(_ data: Data) -> (branch: String?, upstream: String?, ahead: Int, behind: Int) {
+        var branch: String?
+        var upstream: String?
+        var ahead = 0
+        var behind = 0
+
+        for chunk in data.split(separator: 0, omittingEmptySubsequences: true) {
+            guard chunk.first == UInt8(ascii: "#") else {
+                // 头记录一定排在文件记录之前，遇到第一条文件记录就可以收工
+                break
+            }
+            let body = String(decoding: chunk.dropFirst(2), as: UTF8.self)
+            if body.hasPrefix("branch.head ") {
+                let name = String(body.dropFirst("branch.head ".count))
+                branch = name == "(detached)" ? nil : name
+            } else if body.hasPrefix("branch.upstream ") {
+                upstream = String(body.dropFirst("branch.upstream ".count))
+            } else if body.hasPrefix("branch.ab ") {
+                for part in body.dropFirst("branch.ab ".count).split(separator: " ") {
+                    if part.hasPrefix("+") { ahead = Int(part.dropFirst()) ?? 0 }
+                    if part.hasPrefix("-") { behind = Int(part.dropFirst()) ?? 0 }
+                }
+            }
+        }
+        return (branch, upstream, ahead, behind)
     }
 
     /// `git rev-parse --show-toplevel`，用于把任意子目录归到仓库根。

@@ -65,10 +65,10 @@ struct CleanView: View {
                 HStack(spacing: 14) {
                     Toggle("连同已忽略文件（-x）", isOn: $session.includeIgnored)
                         .toggleStyle(.checkbox)
-                        .font(.system(size: 10.5))
+                        .font(TGType.font(10.5))
                     Toggle("包含目录（-d）", isOn: $session.includeDirectories)
                         .toggleStyle(.checkbox)
-                        .font(.system(size: 10.5))
+                        .font(TGType.font(10.5))
                     Spacer()
                     Button("重新预演") { Task { await session.preview() } }
                         .controlSize(.small)
@@ -87,10 +87,10 @@ struct CleanView: View {
                             ForEach(session.pending, id: \.self) { path in
                                 HStack(spacing: 6) {
                                     Image(systemName: "doc")
-                                        .font(.system(size: 9))
+                                        .font(TGType.font(9))
                                         .foregroundStyle(.tertiary)
                                     Text(path)
-                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .font(TGType.font(10.5, design: .monospaced))
                                         .lineLimit(1)
                                     Spacer(minLength: 0)
                                 }

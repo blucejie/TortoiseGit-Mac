@@ -142,12 +142,12 @@ struct ShelveView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "tray.and.arrow.down")
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                     .foregroundStyle(.secondary)
                 Text(session.dirtyPaths.isEmpty
                      ? "工作区没有已跟踪改动"
                      : "工作区有 \(session.dirtyPaths.count) 个已跟踪改动")
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                 Spacer()
                 Button("搁置全部改动") { Task { await session.shelveAll() } }
                     .disabled(session.dirtyPaths.isEmpty || session.busy)
@@ -182,14 +182,14 @@ struct ShelveView: View {
         let isSelected = session.selectedName == shelf.name
         return HStack(spacing: 8) {
             Image(systemName: "archivebox.fill")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(isSelected ? Color.accentColor : .secondary)
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 2) {
                 Text(shelf.name)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                    .font(TGType.font(11.5, weight: isSelected ? .semibold : .regular))
                 Text("\(shelf.displayDate) · \(shelf.paths.count) 个文件")
-                    .font(.system(size: 9))
+                    .font(TGType.font(9))
                     .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)
@@ -213,19 +213,19 @@ struct ShelveView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
                         Text(shelf.name)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(TGType.font(13, weight: .semibold))
                         Text(shelf.displayDate)
-                            .font(.system(size: 10))
+                            .font(TGType.font(10))
                             .foregroundStyle(.secondary)
                         Spacer()
                     }
 
                     Text("搁置的文件")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(TGType.font(10, weight: .semibold))
                         .foregroundStyle(.secondary)
                     ForEach(shelf.paths, id: \.self) { path in
                         Text(path)
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(TGType.font(10.5, design: .monospaced))
                             .textSelection(.enabled)
                     }
 
@@ -271,7 +271,7 @@ struct WrapPathChips: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("点一下整行就只搁置这些文件；不选就点上面的「搁置全部改动」")
-                .font(.system(size: 9))
+                .font(TGType.font(9))
                 .foregroundStyle(.tertiary)
             FlowLayoutCompat(paths: paths, onSelect: onSelect)
         }
@@ -295,7 +295,7 @@ struct FlowLayoutCompat: View {
                             onSelect(rows[rowIndex])
                         } label: {
                             Text(path)
-                                .font(.system(size: 10, design: .monospaced))
+                                .font(TGType.font(10, design: .monospaced))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                                 .padding(.horizontal, 6)

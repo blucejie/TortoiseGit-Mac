@@ -52,22 +52,22 @@ struct DiffRenderedView: View {
     private func fileHeader(_ file: FileDiff) -> some View {
         HStack(spacing: 6) {
             Image(systemName: collapsed.contains(file.id) ? "chevron.right" : "chevron.down")
-                .font(.system(size: 9, weight: .bold))
+                .font(TGType.font(9, weight: .bold))
                 .foregroundStyle(.secondary)
                 .frame(width: 10)
 
             Image(systemName: iconName(for: file))
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .foregroundStyle(iconColor(for: file))
 
             Text(file.displayPath)
-                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                .font(TGType.font(11.5, weight: .medium, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
 
             if file.isRename {
                 Text("← \(file.oldPath)")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -77,13 +77,13 @@ struct DiffRenderedView: View {
 
             if file.addedCount > 0 {
                 Text("+\(file.addedCount)")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color(red: 0.11, green: 0.55, blue: 0.24))
+                    .font(TGType.font(10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Palette.addedText)
             }
             if file.deletedCount > 0 {
                 Text("-\(file.deletedCount)")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.19))
+                    .font(TGType.font(10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Palette.deletedText)
             }
         }
         .padding(.horizontal, 8)
@@ -103,11 +103,11 @@ struct DiffRenderedView: View {
     private func hunkHeader(_ hunk: DiffHunk) -> some View {
         HStack(spacing: 8) {
             Text(hunk.header)
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(Color(red: 0.29, green: 0.36, blue: 0.52))
+                .font(TGType.font(10.5, design: .monospaced))
+                .foregroundStyle(Palette.hunkHeaderText)
             if !hunk.section.isEmpty {
                 Text(hunk.section)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(TGType.font(10.5, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -116,7 +116,7 @@ struct DiffRenderedView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(red: 0.29, green: 0.36, blue: 0.52).opacity(0.10))
+        .background(Palette.hunkHeaderBackground)
     }
 
     private var binaryRow: some View {
@@ -124,7 +124,7 @@ struct DiffRenderedView: View {
             Image(systemName: "doc.zipper")
                 .foregroundStyle(.secondary)
             Text("二进制文件，无法显示逐行差异")
-                .font(.system(size: 11))
+                .font(TGType.font(11))
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
@@ -139,10 +139,10 @@ struct DiffRenderedView: View {
     }
 
     private func iconColor(for file: FileDiff) -> Color {
-        if file.isNew { return Color(red: 0.11, green: 0.55, blue: 0.24) }
-        if file.isDeleted { return Color(red: 0.72, green: 0.16, blue: 0.19) }
-        if file.isRename { return Color(red: 0.16, green: 0.40, blue: 0.68) }
-        return Color(red: 0.80, green: 0.48, blue: 0.10)
+        if file.isNew { return Palette.addedText }
+        if file.isDeleted { return Palette.deletedText }
+        if file.isRename { return Palette.renamedText }
+        return Palette.modifiedText
     }
 }
 
@@ -152,8 +152,8 @@ struct DiffLineRow: View {
 
     private var background: Color {
         switch line.kind {
-        case .addition: return Color(red: 0.13, green: 0.60, blue: 0.28).opacity(0.14)
-        case .deletion: return Color(red: 0.78, green: 0.20, blue: 0.22).opacity(0.13)
+        case .addition: return Palette.addedBackground
+        case .deletion: return Palette.deletedBackground
         case .context: return .clear
         case .marker: return Color.secondary.opacity(0.06)
         }
@@ -170,8 +170,8 @@ struct DiffLineRow: View {
 
     private var markerColor: Color {
         switch line.kind {
-        case .addition: return Color(red: 0.13, green: 0.60, blue: 0.28)
-        case .deletion: return Color(red: 0.78, green: 0.20, blue: 0.22)
+        case .addition: return Palette.addedText
+        case .deletion: return Palette.deletedText
         default: return .secondary
         }
     }
@@ -181,11 +181,11 @@ struct DiffLineRow: View {
             lineNumber(line.oldLine)
             lineNumber(line.newLine)
             Text(marker)
-                .font(.system(size: 11, design: .monospaced))
+                .font(TGType.font(11, design: .monospaced))
                 .foregroundStyle(markerColor)
                 .frame(width: 14, alignment: .center)
             Text(line.text.isEmpty ? " " : line.text)
-                .font(.system(size: 11.5, design: .monospaced))
+                .font(TGType.font(11.5, design: .monospaced))
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: true, vertical: false)
@@ -198,7 +198,7 @@ struct DiffLineRow: View {
 
     private func lineNumber(_ value: Int?) -> some View {
         Text(value.map(String.init) ?? "")
-            .font(.system(size: 10, design: .monospaced))
+            .font(TGType.font(10, design: .monospaced))
             .foregroundStyle(.tertiary)
             .frame(width: 38, alignment: .trailing)
             .padding(.trailing, 4)
@@ -214,14 +214,14 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: systemImage)
-                .font(.system(size: 26, weight: .light))
+                .font(TGType.font(26, weight: .light))
                 .foregroundStyle(.tertiary)
             Text(text)
-                .font(.system(size: 12))
+                .font(TGType.font(12))
                 .foregroundStyle(.secondary)
             if let detail {
                 Text(detail)
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)

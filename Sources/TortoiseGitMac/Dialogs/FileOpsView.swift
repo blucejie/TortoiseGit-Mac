@@ -68,7 +68,7 @@ struct RenameView: View {
                 }
                 FormRow(label: "原名称") {
                     Text((session.originalPath as NSString).lastPathComponent)
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(TGType.font(11, design: .monospaced))
                         .textSelection(.enabled)
                 }
                 FormRow(label: "新名称") {
@@ -80,12 +80,12 @@ struct RenameView: View {
                 if !session.parentPath.isEmpty {
                     FormRow(label: "位置") {
                         Text(session.parentPath)
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(TGType.font(10.5, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
                 }
                 Text("重命名走 `git mv`，一次提交就能记录为改名而不是「删除 + 新增」。")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.tertiary)
                     .padding(.leading, 100)
                 Spacer()
@@ -155,10 +155,10 @@ struct DeleteView: View {
                         ForEach(session.paths, id: \.self) { path in
                             HStack(spacing: 6) {
                                 Image(systemName: "doc")
-                                    .font(.system(size: 9.5))
+                                    .font(TGType.font(9.5))
                                     .foregroundStyle(.secondary)
                                 Text(path)
-                                    .font(.system(size: 11))
+                                    .font(TGType.font(11))
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                             }
@@ -171,12 +171,12 @@ struct DeleteView: View {
 
                 Toggle("只从版本控制中移除，保留磁盘文件", isOn: $session.keepLocalCopy)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
 
                 Text(session.keepLocalCopy
                      ? "文件会留在磁盘上，但下一次提交会记录「删除」。之后它将成为未跟踪文件——可以再把它忽略掉。"
                      : "文件会从工作区移入废纸篓，提交后这次删除会进入历史。误删可以在提交前用「还原」找回。")
-                    .font(.system(size: 10))
+                    .font(TGType.font(10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()

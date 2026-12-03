@@ -19,6 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 保证从 Finder 唤起时窗口能上前台
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+
+        // 外观偏好必须在窗口出现前落到 NSApp 上，否则第一帧会闪一下系统主题
+        AppPreferences.applyAppearance()
     }
 
     /// Finder 扩展通过 `tortoisegit://` 唤起主 App 的唯一入口。

@@ -109,7 +109,7 @@ struct MergeView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                         Text("仓库正处于「\(operation)」中断状态，先完成或中止它才能继续。")
-                            .font(.system(size: 10.5))
+                            .font(TGType.font(10.5))
                         Spacer()
                     }
                     .padding(.horizontal, 12)
@@ -179,11 +179,11 @@ struct MergeView: View {
             }
             HStack(spacing: 6) {
                 Text("把 \(session.source.isEmpty ? "…" : session.source) 合并进 \(session.current)")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text("\(session.incoming.count) 个提交")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
             .padding(.top, 2)
@@ -195,7 +195,7 @@ struct MergeView: View {
     private var previewList: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("将要合并的提交")
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(TGType.font(9.5, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
@@ -211,15 +211,15 @@ struct MergeView: View {
                         ForEach(session.incoming) { commit in
                             HStack(spacing: 8) {
                                 Text(commit.shortHash)
-                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .font(TGType.font(9.5, design: .monospaced))
                                     .foregroundStyle(.secondary)
                                     .frame(width: 60, alignment: .leading)
                                 Text(commit.subject)
-                                    .font(.system(size: 11))
+                                    .font(TGType.font(11))
                                     .lineLimit(1)
                                 Spacer(minLength: 4)
                                 Text(commit.authorName)
-                                    .font(.system(size: 9.5))
+                                    .font(TGType.font(9.5))
                                     .foregroundStyle(.tertiary)
                             }
                             .padding(.horizontal, 12)

@@ -122,20 +122,20 @@ struct BisectView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Image(systemName: "bug.fill")
-                    .font(.system(size: 16))
+                    .font(TGType.font(16))
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("反复回答「这个提交是好的还是坏的」，git 会自动缩小范围")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(TGType.font(11.5, weight: .medium))
                     Text("适合「昨天还好好的，今天坏了」这类问题。开始前最好先确认当前没有未提交的改动。")
-                        .font(.system(size: 10))
+                        .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                 }
             }
 
             HStack(spacing: 8) {
                 Text("坏的（已确认有问题）")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 120, alignment: .trailing)
                 TextField("提交号 / 分支 / tag，通常是 HEAD", text: $session.startBad)
@@ -143,7 +143,7 @@ struct BisectView: View {
             }
             HStack(spacing: 8) {
                 Text("好的（最后确认正常的）")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 120, alignment: .trailing)
                 TextField("可留空，之后在窗口里回答", text: $session.startGood)
@@ -153,7 +153,7 @@ struct BisectView: View {
             }
 
             Text("提示：git 会在两个版本之间来回检出提交，每切一个位置就重新编译 / 测试，然后在下面回答。")
-                .font(.system(size: 9.5))
+                .font(TGType.font(9.5))
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -171,11 +171,11 @@ struct BisectView: View {
                     Image(systemName: "checkmark.seal.fill")
                         .foregroundStyle(.red)
                     Text("已定位：第一个坏提交")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(TGType.font(12, weight: .semibold))
                     Spacer()
                 }
                 Text(conclusion)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(TGType.font(11, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.red.opacity(0.08)))
@@ -183,10 +183,10 @@ struct BisectView: View {
 
             HStack(spacing: 8) {
                 Image(systemName: "scope")
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                     .foregroundStyle(.secondary)
                 Text("当前检出：\(String(state.currentHash.prefix(10)))")
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(TGType.font(11, design: .monospaced))
                     .textSelection(.enabled)
                 Spacer()
             }
@@ -218,11 +218,11 @@ struct BisectView: View {
 
             if !state.logText.isEmpty {
                 Text("判定历史（git bisect log）")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(TGType.font(10, weight: .semibold))
                     .foregroundStyle(.secondary)
                 ScrollView {
                     Text(state.logText)
-                        .font(.system(size: 9.5, design: .monospaced))
+                        .font(TGType.font(9.5, design: .monospaced))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

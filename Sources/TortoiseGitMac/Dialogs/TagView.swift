@@ -158,13 +158,13 @@ struct TagView: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle")
-                    .font(.system(size: 11))
+                    .font(TGType.font(11))
                     .foregroundStyle(.secondary)
                 TextField("标签名，例如 v1.0.0", text: $session.newName)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 180)
                 Text("指向")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                 Picker("", selection: $session.target) {
                     Text("HEAD（当前）").tag("")
@@ -176,17 +176,17 @@ struct TagView: View {
                 .frame(width: 170)
                 Toggle("创建后推送", isOn: $session.pushAfterCreate)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                 Toggle("允许覆盖同名", isOn: $session.forceCreate)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                 Spacer()
                 Button("创建") { Task { await session.create() } }
                     .disabled(session.newName.trimmingCharacters(in: .whitespaces).isEmpty || session.busy)
             }
             HStack(spacing: 8) {
                 Text("说明")
-                    .font(.system(size: 10.5))
+                    .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 40, alignment: .trailing)
                 TextField("留空则创建轻量标签；填写后创建带说明的附注标签", text: $session.newMessage)
@@ -214,16 +214,16 @@ struct TagView: View {
         let isSelected = session.selectedName == tag.name
         return HStack(spacing: 8) {
             Image(systemName: tag.isAnnotated ? "tag.fill" : "tag")
-                .font(.system(size: 10))
+                .font(TGType.font(10))
                 .foregroundStyle(tag.isAnnotated ? Color.accentColor : Color.secondary)
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(tag.name)
-                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                        .font(TGType.font(11.5, weight: isSelected ? .semibold : .regular))
                     if tag.isAnnotated {
                         Text("附注")
-                            .font(.system(size: 8.5))
+                            .font(TGType.font(8.5))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
                             .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 3))
@@ -231,15 +231,15 @@ struct TagView: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    Text(tag.shortHash).font(.system(size: 9, design: .monospaced))
-                    Text(tag.subject).font(.system(size: 9)).lineLimit(1)
+                    Text(tag.shortHash).font(TGType.font(9, design: .monospaced))
+                    Text(tag.subject).font(TGType.font(9)).lineLimit(1)
                 }
                 .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)
             if let date = tag.date {
                 Text(GraphView.dateText(date))
-                    .font(.system(size: 9))
+                    .font(TGType.font(9))
                     .foregroundStyle(.quaternary)
             }
         }
