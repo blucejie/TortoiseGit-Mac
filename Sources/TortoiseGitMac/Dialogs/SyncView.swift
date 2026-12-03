@@ -337,77 +337,25 @@ struct SyncView: View {
                 Text("远程")
                     .font(TGType.font(10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
-                if session.remotes.isEmpty {
-                    Text("还没有配置任何远程仓库")
-                        .font(TGType.font(10))
+                if !session.remotes.isEmpty {
+                    Text("\(session.remotes.count)")
+                        .font(TGType.font(10, design: .monospaced))
                         .foregroundStyle(.tertiary)
                 }
                 Spacer()
-                Button {
-                    showAddForm = true
-                    newRemoteName = ""
-                    newRemoteURL = ""
-                } label: {
-                    Label("添加远程…", systemImage: "plus.circle")
+                // 空列表时这个按钮交给下面的空状态区，避免同一屏两个入口
+                if !session.remotes.isEmpty {
+                    addRemoteButton(prominent: false)
                 }
-                .buttonStyle(.borderless)
-                .font(TGType.font(10.5))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
 
-            ForEach(session.remotes) { remote in
-                HStack(spacing: 8) {
-                    Image(systemName: "externaldrive")
-                        .font(TGType.font(10))
-                        .foregroundStyle(.secondary)
-                    Text(remote.name)
-                        .font(TGType.font(11, weight: .medium))
-                    Text(remote.displayURL)
-                        .font(TGType.font(10, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                    if remote.fetchURL != remote.pushURL {
-                        Text("push 与 fetch 不同")
-                            .font(TGType.font(9))
-                            .foregroundStyle(.orange)
-                    }
-                    Spacer()
-                    Button("认证") {
-                        authSession = session.authSession(for: remote)
-                    }
-                    .buttonStyle(.borderless)
-                    .font(TGType.font(10))
-                    .help("查看 / 设置这个远程的凭据：HTTPS 存 Token 到钥匙串，SSH 检查 ~/.ssh")
-                    Button("拉取引用") {
-                        Task { await session.pruneRemote(remote) }
-                    }
-                    .buttonStyle(.borderless)
-                    .font(TGType.font(10))
-                    .disabled(session.busy.isRunning)
-                    .help("只从该远程取引用并清理已删除的分支")
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 4)
-                .contextMenu {
-                    Button("认证设置…") {
-                        authSession = session.authSession(for: remote)
-                    }
-                    Button("编辑 URL…") {
-                        editTarget = remote
-                        editURL = remote.fetchURL
-                    }
-                    Button("重命名…") {
-                        renameTarget = remote
-                        renameText = remote.name
-                    }
-                    Button("清理过期分支引用") {
-                        Task { await session.pruneRemote(remote) }
-                    }
-                    Divider()
-                    Button("删除远程…", role: .destructive) { removeTarget = remote }
+            if session.remotes.isEmpty {
+                emptyRemotes
+            } else {
+                ForEach(session.remotes) { remote in
+                    remoteRow(remote)
                 }
             }
 
@@ -454,6 +402,122 @@ struct SyncView: View {
             Button("取消", role: .cancel) {}
         } message: { target in
             Text("只删除本地的远程配置（\(target.fetchURL)），远程仓库本身不受影响；它关联的远程跟踪分支会一并移除。")
+        }
+    }
+
+    private func beginAddingRemote() {
+        newRemoteName = ""
+        newRemoteURL = ""
+        showAddForm = true
+    }
+
+    /// 标题行的加远程按钮。空列表时用强调样式（交给下面空状态区调），平时用普通边框样式。
+    @ViewBuilder
+    private func addRemoteButton(prominent: Bool) -> some View {
+        if prominent {
+            Button(action: beginAddingRemote) {
+                addRemoteLabel
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .help(addRemoteHelp)
+        } else {
+            Button(action: beginAddingRemote) {
+                addRemoteLabel
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help(addRemoteHelp)
+        }
+    }
+
+    private var addRemoteLabel: some View {
+        Label("添加远程…", systemImage: "plus")
+    }
+
+    private var addRemoteHelp: String {
+        "把这个仓库要同步的远程地址（https / ssh / 本地路径）登记进来"
+    }
+
+    /// 没有远程时的空状态：原来只在标题行右侧挂一句灰字，新用户看不出这里能操作。
+    private var emptyRemotes: some View {
+        VStack(spacing: 5) {
+            Image(systemName: "externaldrive.badge.plus")
+                .font(TGType.font(20, weight: .light))
+                .foregroundStyle(.tertiary)
+                .padding(.bottom, 1)
+            Text("还没有配置远程仓库")
+                .font(TGType.font(11.5, weight: .medium))
+            Text("同步、拉取、推送都要先有一个远程地址；凭据（Token / SSH 密钥）在加完之后单独设置")
+                .font(TGType.font(10))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            addRemoteButton(prominent: true)
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+    }
+
+    @ViewBuilder
+    private func remoteRow(_ remote: RemoteInfo) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "externaldrive")
+                .font(TGType.font(10))
+                .foregroundStyle(.secondary)
+            Text(remote.name)
+                .font(TGType.font(11, weight: .medium))
+            Text(remote.displayURL)
+                .font(TGType.font(10, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            if remote.fetchURL != remote.pushURL {
+                Text("push 与 fetch 不同")
+                    .font(TGType.font(9))
+                    .foregroundStyle(.orange)
+            }
+            Spacer()
+            // 认证是「配置」而不是「同步」，图标 + 边框把它和右边的日常动作用区分开
+            Button {
+                authSession = session.authSession(for: remote)
+            } label: {
+                Label("认证", systemImage: "key")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("查看 / 设置这个远程的凭据：HTTPS 存 Token 到钥匙串，SSH 检查 ~/.ssh")
+            Button {
+                Task { await session.pruneRemote(remote) }
+            } label: {
+                Text("拉取引用")
+            }
+            .buttonStyle(.borderless)
+            .font(TGType.font(10))
+            .disabled(session.busy.isRunning)
+            .help("只从该远程取引用并清理已删除的分支")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .contextMenu {
+            Button("认证设置…") {
+                authSession = session.authSession(for: remote)
+            }
+            Button("编辑 URL…") {
+                editTarget = remote
+                editURL = remote.fetchURL
+            }
+            Button("重命名…") {
+                renameTarget = remote
+                renameText = remote.name
+            }
+            Button("清理过期分支引用") {
+                Task { await session.pruneRemote(remote) }
+            }
+            Divider()
+            Button("删除远程…", role: .destructive) { removeTarget = remote }
         }
     }
 
