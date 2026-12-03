@@ -144,10 +144,8 @@ struct WorkbenchView: View {
 
             if overviews.isEmpty {
                 EmptyHint(icon: "tray",
-                          text: "还没有仓库",
-                          detail: "添加一个 Git 仓库，Finder 里就会出现角标和右键菜单")
-                Button("添加目录…") { model.addRepository() }
-                    .controlSize(.small)
+                          text: L10n.t("workbench.empty.title", "还没有仓库"),
+                          detail: L10n.t("workbench.empty.detail", "添加一个 Git 仓库，Finder 里就会出现角标和右键菜单"))
                     .padding(.bottom, 12)
             } else {
                 List(selection: $workbench.selection) {
@@ -243,9 +241,7 @@ struct WorkbenchView: View {
                            showsIgnored: $workbench.showsIgnored)
                 .id(repo.root)
         } else {
-            EmptyHint(icon: "folder.badge.plus",
-                      text: "先添加一个仓库",
-                      detail: "工作台会把该仓库的改动、分支和快捷操作集中在这里")
+            OnboardingView()
                 .background(Color(nsColor: .windowBackgroundColor))
         }
     }
