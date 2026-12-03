@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help doctor build install release dmg icon verify test test-all demo l10n clean
+.PHONY: help doctor build install release dmg icon icon-from-image icon-from-master verify test test-all demo l10n clean
 
 help:
 	@echo "TortoiseGit Mac"
@@ -11,7 +11,9 @@ help:
 	@echo "  make release    构建 Release 版（启用 hardened runtime）"
 	@echo "  make install    构建 + 安装到 ~/Applications + 注册 Finder 扩展"
 	@echo "  make dmg        构建 Release 并打 dmg（可选公证：NOTARY_PROFILE=...）"
-	@echo "  make icon       重新生成 App 图标（Resources/AppIcon.icns）"
+	@echo "  make icon       重新生成 App 图标（CoreGraphics 手绘，Resources/AppIcon.icns）"
+	@echo "  make icon-from-image SRC=图.png   用现成的图直接转图标（NO_PLATE=1 不加底板）"
+	@echo "  make icon-from-master            从设计稿母版 AppIcon-master.png 重出图标"
 	@echo "  make verify     逐层校验签名与扩展嵌入"
 	@echo "  make test       跑全部单元测试（不 fork 进程）"
 	@echo "  make test-all   跑单元测试 + 真实 git 集成测试"
@@ -42,6 +44,18 @@ dmg:
 
 icon:
 	@swift scripts/make-icon.swift
+
+# 当前图标是设计稿（Resources/AppIcon-master.png）。改完母版跑这个重出，别再跑 make icon，
+# 那条会用手绘版覆盖回去（旧的蓝龟图备份在 /tmp/AppIcon.handdrawn.icns，也还在 git 历史里）。
+icon-from-master:
+	@test -f Resources/AppIcon-master.png || { echo "缺少 Resources/AppIcon-master.png"; exit 1; }
+	@swift scripts/icon-from-image.swift Resources/AppIcon-master.png --raw
+
+# 手上已经有现成的图（官方 logo / 设计稿 png / svg）时走这条，不必重画
+icon-from-image:
+	@test -n "$(SRC)" || { echo "用法: make icon-from-image SRC=path/to/logo.png [NO_PLATE=1] [INSET=0.88]"; exit 1; }
+	@swift scripts/icon-from-image.swift "$(SRC)" \
+		$(if $(NO_PLATE),--no-plate,) $(if $(INSET),--inset $(INSET),)
 
 verify:
 	@bash scripts/verify-signature.sh debug
