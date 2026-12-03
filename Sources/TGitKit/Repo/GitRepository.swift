@@ -471,16 +471,27 @@ public actor GitRepository {
         return try await executor.run(args, in: root, timeout: 600)
     }
 
+    /// 按 `PushOptions` 推送。参数拼装全在 `PushOptions.arguments` 里，便于单测。
+    @discardableResult
+    public func push(options: PushOptions) async throws -> GitResult {
+        try await executor.run(options.arguments, in: root, timeout: 600)
+    }
+
+    /// 简化入口，保留给只需要「推某个分支」的调用方。
+    ///
+    /// 注意 `setUpstream: false` 且分支还没有上游时，裸 `git push` 会直接失败
+    /// （`fatal: The current branch main has no upstream branch.`），
+    /// 需要一次性绑上游的调用方必须传 `setUpstream: true`。
+    @discardableResult
     public func push(branch: String? = nil,
                      remote: String? = nil,
                      setUpstream: Bool = false,
                      force: Bool = false) async throws -> GitResult {
-        var args = ["push", "--progress"]
-        if force { args.append("--force-with-lease") }
-        if setUpstream { args.append("--set-upstream") }
-        if let remote { args.append(remote) }
-        if let branch { args.append(branch) }
-        return try await executor.run(args, in: root, timeout: 600)
+        try await push(options: PushOptions(remote: remote,
+                                            sourceBranch: branch,
+                                            targetBranch: branch,
+                                            setUpstream: setUpstream,
+                                            forceWithLease: force))
     }
 
     // MARK: - 分支

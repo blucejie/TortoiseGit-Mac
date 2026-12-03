@@ -18,12 +18,19 @@ final class SyncSession: ObservableObject {
     @Published private(set) var output: [OutputLine] = []
     @Published private(set) var lastResult: (ok: Bool, text: String)?
     @Published private(set) var remotes: [RemoteInfo] = []
+    /// 推送面板的当前选择。打开面板前由 `preparePush()` 填好默认值。
+    @Published var pushOptions = PushOptions()
+    @Published private(set) var localBranches: [String] = []
+    /// 推送前的体检结果：远端有没有这个分支、历史对不对得上。
+    @Published private(set) var preflight: PushPreflight?
 
     struct OutputLine: Identifiable {
         let id = UUID()
         let time = Date()
         let text: String
         let isError: Bool
+        /// 紧跟失败输出的处置建议，单独用橙色区分
+        var isHint: Bool = false
     }
 
     init(root: URL, repository: GitRepository) {
@@ -73,16 +80,98 @@ final class SyncSession: ObservableObject {
     }
 
     func push() async {
-        await perform("推送（push）") { try await self.repository.push() }
-    }
-
-    func pushSetUpstream(branch: String) async {
-        await perform("推送并设置上游（\(branch)）") {
-            try await self.repository.push(branch: branch, setUpstream: true)
+        var options = pushOptions
+        if options.sourceBranch == nil { options.sourceBranch = snapshot?.branch }
+        if (options.remote ?? "").isEmpty {
+            options.remote = await defaultPushRemote(for: options.sourceBranch)
         }
+        pushOptions = options
+        // 体检结论要带进诊断：同样是 non-fast-forward，「无共同祖先」和「只是落后」的处置相反。
+        let checked = preflight
+        await perform("推送（\(options.displayCommand)）",
+                      hint: { Self.diagnosis(for: $0, preflight: checked) }) {
+            try await self.repository.push(options: options)
+        }
+        await refreshPreflight()
     }
 
-    private func perform(_ label: String, _ work: @escaping () async throws -> GitResult) async {
+    // MARK: - 推送参数
+
+    /// 打开推送面板前刷新事实：当前分支、本地分支列表、默认远程、上游是否存在。
+    /// 默认远程的顺序：分支跟踪的远程 → origin → 唯一的那个远程。
+    func preparePush() async {
+        await refresh()
+        let current = snapshot?.branch
+        localBranches = (try? await repository.branches())?.local ?? []
+        if let current, !localBranches.contains(current) { localBranches.insert(current, at: 0) }
+        if localBranches.isEmpty, let current { localBranches = [current] }
+
+        let branch = current ?? localBranches.first
+        pushOptions = PushOptions(remote: await defaultPushRemote(for: branch),
+                                  sourceBranch: branch,
+                                  targetBranch: branch,
+                                  // 没上游就默认勾上：裸 push 在无上游时必失败（fatal: ... has no upstream branch）
+                                  setUpstream: snapshot?.upstream == nil,
+                                  forceWithLease: false,
+                                  tags: .none)
+        await refreshPreflight()
+    }
+
+    /// 按当前面板选择重算体检结果。改远程 / 改远端分支名后会重新跑一次。
+    func refreshPreflight() async {
+        guard let remote = pushOptions.remote?.trimmingCharacters(in: .whitespaces), !remote.isEmpty else {
+            preflight = nil
+            return
+        }
+        let target = (pushOptions.targetBranch ?? "").trimmingCharacters(in: .whitespaces)
+        let branch = target.isEmpty
+            ? (pushOptions.sourceBranch ?? snapshot?.branch ?? "")
+            : target
+        guard !branch.isEmpty else { preflight = nil; return }
+        preflight = await repository.pushPreflight(remote: remote, branch: branch)
+    }
+
+    /// 「远端历史和本地无关」的处置：先把远端那几条提交合进来（它的 LICENSE / README 会落到工作区），
+    /// 连上历史之后再普通推送。合并出冲突就停下，留给冲突解决窗口。
+    func mergeRemoteHistoryThenPush() async {
+        guard let preflight else { return }
+        await perform("合并远端无关历史（\(preflight.remoteRef)）",
+                      hint: { Self.diagnosis(for: $0) }) {
+            try await self.repository.mergeUnrelatedHistories(preflight.remoteRef)
+        }
+        guard lastResult?.ok == true else {
+            log("提示：合并没完成（可能有冲突），先解决冲突再推送。", error: false, hint: true)
+            await refreshPreflight()
+            return
+        }
+        pushOptions.setUpstream = true
+        await push()
+    }
+
+    /// 分支没有上游时优先 origin；只有唯一远程时直接用它；多远程且分不清就留给用户选。
+    private func defaultPushRemote(for branch: String?) async -> String? {
+        if let branch, let tracked = await repository.trackingRemote(of: branch) { return tracked }
+        let names = remotes.map(\.name)
+        if names.contains("origin") { return "origin" }
+        return names.count == 1 ? names.first : nil
+    }
+
+    /// 认证面板需要仓库句柄，视图拿不到，从这里造。
+    func authSession(for remote: RemoteInfo) -> RemoteAuthSession {
+        RemoteAuthSession(root: root, repository: repository, remote: remote)
+    }
+
+    /// 把失败输出翻译成一句「下一步怎么做」。
+    ///
+    /// 判定逻辑在 `PushFailureHint`（TGitKit）里，能单测；这里只把当前体检结论带上 ——
+    /// 同样是 non-fast-forward，「没有共同祖先」和「只是落后」要给完全相反的建议。
+    static func diagnosis(for stderr: String, preflight: PushPreflight? = nil) -> String? {
+        PushFailureHint.hint(for: stderr, preflight: preflight)
+    }
+
+    private func perform(_ label: String,
+                         hint: ((String) -> String?)? = nil,
+                         _ work: @escaping () async throws -> GitResult) async {
         guard !busy.isRunning else { return }
         busy = .running(label)
         log("▶ \(label)", error: false)
@@ -98,6 +187,9 @@ final class SyncSession: ObservableObject {
             log(ok ? "✔ 完成（\(Int(result.duration * 1000))ms）"
                    : "✘ 退出码 \(result.exitCode)",
                 error: !ok)
+            if !ok, let hint, let advice = hint(result.stderr) {
+                log("提示：\(advice)", error: false, hint: true)
+            }
             lastResult = (ok, ok ? "操作完成" : result.stderr)
             busy = .none
             await refresh()
@@ -109,8 +201,8 @@ final class SyncSession: ObservableObject {
         }
     }
 
-    private func log(_ text: String, error: Bool) {
-        output.append(OutputLine(text: text, isError: error))
+    private func log(_ text: String, error: Bool, hint: Bool = false) {
+        output.append(OutputLine(text: text, isError: error, isHint: hint))
         if output.count > 800 { output.removeFirst(output.count - 800) }
     }
 
@@ -119,13 +211,17 @@ final class SyncSession: ObservableObject {
 
 struct SyncView: View {
     @ObservedObject var session: SyncSession
+    /// 从 Finder 菜单「推送…」打开时，直接把推送参数面板弹出来。
+    var opensPushOnAppear: Bool = false
     @Environment(\.dismiss) private var dismiss
-    @State private var showPushConfirm = false
+    @State private var showPushSheet = false
+    @State private var didAutoOpenPush = false
     @State private var showAddForm = false
     @State private var newRemoteName = ""
     @State private var newRemoteURL = ""
     @State private var editTarget: RemoteInfo?
     @State private var editURL = ""
+    @State private var authSession: RemoteAuthSession?
     @State private var renameTarget: RemoteInfo?
     @State private var renameText = ""
     @State private var removeTarget: RemoteInfo?
@@ -142,14 +238,16 @@ struct SyncView: View {
         }
         .frame(minWidth: 720, minHeight: 460)
         .background(Color(nsColor: .windowBackgroundColor))
-        .task { await session.refresh() }
-        .alert("确认推送？", isPresented: $showPushConfirm) {
-            Button("推送", role: .destructive) {
-                Task { await session.push() }
+        .task {
+            await session.refresh()
+            if opensPushOnAppear, !didAutoOpenPush {
+                didAutoOpenPush = true
+                await session.preparePush()
+                showPushSheet = true
             }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("将把本地 \(session.snapshot?.branch ?? "当前分支") 的提交推送到远端。若远端有新提交，推送会被拒绝且不会覆盖。")
+        }
+        .sheet(isPresented: $showPushSheet) {
+            pushSheet
         }
     }
 
@@ -267,6 +365,12 @@ struct SyncView: View {
                             .foregroundStyle(.orange)
                     }
                     Spacer()
+                    Button("认证") {
+                        authSession = session.authSession(for: remote)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 10))
+                    .help("查看 / 设置这个远程的凭据：HTTPS 存 Token 到钥匙串，SSH 检查 ~/.ssh")
                     Button("拉取引用") {
                         Task { await session.pruneRemote(remote) }
                     }
@@ -278,6 +382,9 @@ struct SyncView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
                 .contextMenu {
+                    Button("认证设置…") {
+                        authSession = session.authSession(for: remote)
+                    }
                     Button("编辑 URL…") {
                         editTarget = remote
                         editURL = remote.fetchURL
@@ -318,6 +425,9 @@ struct SyncView: View {
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .sheet(item: $authSession) { session in
+            RemoteAuthSheet(session: session)
+        }
         .sheet(item: $editTarget) { remote in
             remoteEditSheet(remote)
         }
@@ -402,21 +512,27 @@ struct SyncView: View {
             .help("git pull --ff-only，只允许快进合并")
 
             Button {
-                showPushConfirm = true
+                Task {
+                    await session.preparePush()
+                    showPushSheet = true
+                }
             } label: {
-                Label("推送", systemImage: "arrow.up.circle")
+                Label("推送…", systemImage: "arrow.up.circle")
             }
             .disabled(session.busy.isRunning)
-            .help("git push，使用 --force-with-lease 之外的安全推送")
+            .help("选择远程 / 分支 / 上游后再推，等价于 git push 的参数设置")
 
-            if let upstream = session.snapshot?.upstream, upstream.isEmpty,
-               let branch = session.snapshot?.branch {
+            if session.snapshot?.upstream == nil {
                 Button {
-                    Task { await session.pushSetUpstream(branch: branch) }
+                    Task {
+                        await session.preparePush()
+                        await session.push()
+                    }
                 } label: {
                     Label("推送并设置上游", systemImage: "link.badge.plus")
                 }
                 .disabled(session.busy.isRunning)
+                .help("当前分支没有上游：直接推送并把远程同名分支设为上游")
             }
 
             Spacer()
@@ -435,6 +551,265 @@ struct SyncView: View {
         .controlSize(.regular)
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+    }
+
+    // MARK: - 推送参数面板
+
+    /// 对标 TortoiseGit 的推送对话框：远程 / 分支 / 上游 / 强推 / 标签，
+    /// 底部直接给出将要执行的命令，避免「点了推送才知道少了参数」。
+    private var pushSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.up.circle")
+                    .font(.system(size: 16, weight: .light))
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("推送")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(session.displayName)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let upstream = session.snapshot?.upstream {
+                    Text("上游 \(upstream)")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if session.snapshot?.upstream == nil {
+                Label("当前分支还没有上游，第一次推送要勾上「设置上游」，否则 git 会报 has no upstream branch。",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color(red: 0.80, green: 0.48, blue: 0.10))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            preflightBanner
+
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                GridRow {
+                    fieldLabel("远程")
+                    if session.remotes.isEmpty {
+                        Text("还没有远程仓库，先在同步窗口添加")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                    } else {
+                        Picker("", selection: remoteBinding) {
+                            ForEach(session.remotes) { Text($0.name).tag($0.name) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 240, alignment: .leading)
+                    }
+                }
+
+                GridRow {
+                    fieldLabel("本地分支")
+                    Picker("", selection: sourceBinding) {
+                        ForEach(session.localBranches, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 240, alignment: .leading)
+                }
+
+                GridRow {
+                    fieldLabel("远端分支")
+                    TextField("默认与本地同名", text: targetBinding)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 240)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("设置上游（--set-upstream）", isOn: $session.pushOptions.setUpstream)
+                Toggle("强制推送（--force-with-lease，远端未变才覆盖）",
+                       isOn: $session.pushOptions.forceWithLease)
+                HStack(spacing: 8) {
+                    Text("标签")
+                        .font(.system(size: 11))
+                    Picker("", selection: $session.pushOptions.tags) {
+                        ForEach(PushOptions.Tags.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 260, alignment: .leading)
+                }
+            }
+            .font(.system(size: 11))
+            .toggleStyle(.checkbox)
+
+            if session.pushOptions.forceWithLease {
+                Label("强制推送会用本地历史覆盖远端同名分支，别人已推的提交会丢。",
+                      systemImage: "exclamationmark.octagon")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.19))
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("命令预览")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(session.pushOptions.displayCommand)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 6)
+                        .fill(Color(nsColor: .textBackgroundColor)))
+            }
+
+            HStack(spacing: 8) {
+                if normalPushBlocked {
+                    Label("这次普通推送会被拒，见上方提示", systemImage: "hand.raised.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color(red: 0.80, green: 0.48, blue: 0.10))
+                }
+                Spacer()
+                Button("取消") { showPushSheet = false }
+                    .keyboardShortcut(.cancelAction)
+                if blockedByUnrelatedHistory {
+                    // 明知会被拒还留着「推送」按钮，等于让用户吃一次必然的失败。
+                    // 这里直接把主按钮换成唯一能成功的动作。
+                    Button("合并远端历史后推送") {
+                        showPushSheet = false
+                        Task { await session.mergeRemoteHistoryThenPush() }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .help("先 git merge --allow-unrelated-histories，连上远端历史后再推送")
+                } else {
+                    Button("推送") {
+                        showPushSheet = false
+                        Task { await session.push() }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(normalPushBlocked)
+                    .help(normalPushBlocked
+                          ? "远端有本地没有的提交：先拉取并合并，或勾上「强制推送」"
+                          : "")
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 520)
+        .onChange(of: session.pushOptions.remote) { _, _ in
+            Task { await session.refreshPreflight() }
+        }
+        .onChange(of: session.pushOptions.targetBranch) { _, _ in
+            Task { await session.refreshPreflight() }
+        }
+    }
+
+    /// 体检已经确定这一推会被 git 拒（且用户没勾强制推送）。
+    private var normalPushBlocked: Bool {
+        guard let pf = session.preflight else { return false }
+        return pf.blocksNormalPush && !session.pushOptions.forceWithLease
+    }
+
+    /// 阻塞原因是「没有共同祖先」：此时 pull --ff-only 也救不了，只有合并无关历史或强推。
+    private var blockedByUnrelatedHistory: Bool {
+        guard let pf = session.preflight, !session.pushOptions.forceWithLease else { return false }
+        return pf.remoteExists && !pf.sharesHistory
+    }
+
+    /// 推送前体检的结论。只在「这一推会失败」时打扰用户，正常情况什么都不显示。
+    @ViewBuilder
+    private var preflightBanner: some View {
+        if let pf = session.preflight {
+            if pf.remoteExists && !pf.sharesHistory {
+                notice(icon: "exclamationmark.triangle.fill",
+                       tint: Color(red: 0.72, green: 0.16, blue: 0.19),
+                       title: "远端 \(pf.remoteRef) 与本地没有共同祖先",
+                       detail: "远端的 \(pf.behind) 个提交是另外初始化的（GitHub 建仓时生成的 LICENSE / README 之类），本地历史里没有它。普通推送会被 git 以 non-fast-forward 拒绝：合并进来能保住那些文件，强制推送则用本地历史覆盖它。") {
+                    HStack(spacing: 8) {
+                        Button("合并远端历史后推送") {
+                            showPushSheet = false
+                            Task { await session.mergeRemoteHistoryThenPush() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("改用强制推送") {
+                            session.pushOptions.forceWithLease = true
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            } else if pf.remoteExists && pf.sharesHistory && pf.behind > 0 {
+                notice(icon: "arrow.down.circle.fill",
+                       tint: Color(red: 0.80, green: 0.48, blue: 0.10),
+                       title: "远端比本地多 \(pf.behind) 个提交",
+                       detail: "直接推会被拒（non-fast-forward）。先关掉面板点「拉取并合并」，或者确认要覆盖远端时勾上强制推送。") {
+                    Button("改用强制推送") { session.pushOptions.forceWithLease = true }
+                        .controlSize(.small)
+                }
+            } else if !pf.remoteExists {
+                notice(icon: "plus.circle.fill",
+                       tint: Color(red: 0.16, green: 0.40, blue: 0.68),
+                       title: "远端还没有 \(pf.remoteRef)",
+                       detail: "这次推送会在远端新建这个分支。") { EmptyView() }
+            } else if pf.ahead == 0 {
+                notice(icon: "checkmark.circle.fill",
+                       tint: Color(red: 0.11, green: 0.55, blue: 0.24),
+                       title: "本地没有可推的提交",
+                       detail: "\(pf.remoteRef) 已包含本地全部提交。") { EmptyView() }
+            }
+        }
+    }
+
+    private func notice<Actions: View>(icon: String,
+                                       tint: Color,
+                                       title: String,
+                                       detail: String,
+                                       @ViewBuilder actions: () -> Actions) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(tint)
+            Text(detail)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            actions()
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).fill(tint.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(tint.opacity(0.25), lineWidth: 1))
+    }
+
+    private func lineColor(_ line: SyncSession.OutputLine) -> Color {
+        if line.isError { return Color(red: 0.72, green: 0.16, blue: 0.19) }
+        if line.isHint { return Color(red: 0.80, green: 0.48, blue: 0.10) }
+        return .primary
+    }
+
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .gridColumnAlignment(.trailing)
+    }
+
+    private var remoteBinding: Binding<String> {
+        Binding(get: { session.pushOptions.remote ?? session.remotes.first?.name ?? "" },
+                set: { session.pushOptions.remote = $0 })
+    }
+
+    /// 换本地分支时，如果远端分支原本跟着本地名走，就一起改名——省掉一次手改。
+    private var sourceBinding: Binding<String> {
+        Binding(get: { session.pushOptions.sourceBranch ?? session.localBranches.first ?? "" },
+                set: { newValue in
+                    let target = session.pushOptions.targetBranch ?? ""
+                    if target.isEmpty || target == session.pushOptions.sourceBranch {
+                        session.pushOptions.targetBranch = newValue
+                    }
+                    session.pushOptions.sourceBranch = newValue
+                })
+    }
+
+    private var targetBinding: Binding<String> {
+        Binding(get: { session.pushOptions.targetBranch ?? "" },
+                set: { session.pushOptions.targetBranch = $0 })
     }
 
     private var outputConsole: some View {
@@ -470,9 +845,7 @@ struct SyncView: View {
                         ForEach(session.output) { line in
                             Text(line.text)
                                 .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundStyle(line.isError
-                                                 ? Color(red: 0.72, green: 0.16, blue: 0.19)
-                                                 : .primary)
+                                .foregroundStyle(lineColor(line))
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id(line.id)

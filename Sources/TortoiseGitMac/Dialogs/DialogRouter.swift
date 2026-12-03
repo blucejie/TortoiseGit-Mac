@@ -105,7 +105,8 @@ final class DialogRouter {
 
         case .sync, .pull, .push, .fetch:
             let session = SyncSession(root: root, repository: repository)
-            content = AnyView(SyncView(session: session))
+            // 从菜单点「推送…」时直接把参数面板弹出来，省掉再点一次「推送…」按钮
+            content = AnyView(SyncView(session: session, opensPushOnAppear: verb == .push))
             size = NSSize(width: 760, height: 500)
 
         case .revert:
