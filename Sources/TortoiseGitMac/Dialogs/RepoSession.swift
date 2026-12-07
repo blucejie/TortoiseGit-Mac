@@ -263,6 +263,50 @@ final class RepoSession: ObservableObject {
         }
     }
 
+    // MARK: - 忽略
+
+    /// 冲突中的条目不能忽略；已忽略的再忽略没意义
+    func canIgnore(_ entry: StatusEntry) -> Bool {
+        entry.kind == .untracked || entry.kind == .tracked
+    }
+
+    /// 同扩展名通配规则（如 `*.log`）；无扩展名或 `.DS_Store` 这类整名即扩展名的不提供
+    func ignoreWildcard(for entry: StatusEntry) -> String? {
+        let name = (entry.path as NSString).lastPathComponent
+        let ext = (name as NSString).pathExtension
+        guard !ext.isEmpty, name != "." + ext else { return nil }
+        return "*." + ext
+    }
+
+    /// 打开「忽略」规则面板，预先勾选给定条目
+    func openIgnoreDialog(for entries: [StatusEntry]) {
+        DialogRouter.shared.open(verb: .ignore, root: root,
+                                 paths: entries.map { URL(fileURLWithPath: $0.absolutePath) })
+    }
+
+    /// 把条目写进 `.gitignore`。`pattern` 为 nil 时按条目路径逐条生成规则；
+    /// 已跟踪的文件会同时从索引移除（磁盘文件保留），规则才会生效。
+    func ignore(_ entries: [StatusEntry], pattern: String? = nil) async {
+        let targets = entries.filter { $0.kind == .untracked || $0.kind == .tracked }
+        guard !targets.isEmpty else {
+            notify(.warning, "没有可忽略的条目", "冲突中的文件需要先解决冲突")
+            return
+        }
+        let rules = pattern.map { [$0] } ?? targets.map { "/" + $0.path }
+        let ok = await run("忽略 \(targets.count) 个文件") {
+            let messages = try await self.repository.ignore(entries: targets, pattern: pattern)
+            if !messages.isEmpty {
+                throw GitError.nonZeroExit(-1, messages.joined(separator: "\n"))
+            }
+        }
+        guard ok else { return }
+        // 被忽略的条目不再参与提交：从勾选与预览里摘掉
+        let ignored = Set(targets.map(\.absolutePath))
+        checked.subtract(ignored)
+        if !selection.isDisjoint(with: ignored) { clearPreview() }
+        notify(.success, "已添加到忽略列表", rules.joined(separator: "\n"))
+    }
+
     func commit(message: String, amend: Bool, signOff: Bool) async -> Bool {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -301,18 +345,21 @@ final class RepoSession: ObservableObject {
 
     // MARK: - 执行包装
 
+    @discardableResult
     private func run(_ label: String,
-                     _ work: @escaping () async throws -> Void) async {
-        guard !phase.isBusy else { return }
+                     _ work: @escaping () async throws -> Void) async -> Bool {
+        guard !phase.isBusy else { return false }
         phase = .running(label)
         do {
             try await work()
             await reload()
             phase = .idle
+            return true
         } catch {
             phase = .idle
             notify(.failure, "\(label)失败", String(describing: error))
             await reload()
+            return false
         }
     }
 

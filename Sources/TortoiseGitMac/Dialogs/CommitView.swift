@@ -36,6 +36,10 @@ struct CommitView: View {
             Text("将还原 \(session.checkedEntries.count) 个文件到上次提交的状态。此操作不可撤销，未跟踪文件会被删除。")
         }
         .overlay(alignment: .top) { noticeBanner }
+        .onReceive(NotificationCenter.default.publisher(for: .tgitIgnoreRulesChanged)) { _ in
+            // 「忽略」规则面板写入 .gitignore 后，这里要跟着重读状态
+            Task { await session.reload() }
+        }
     }
 
     // MARK: - 提交信息
@@ -221,6 +225,21 @@ struct CommitView: View {
                     Task { await session.unstageSelected() }
                 }
             }
+            if session.canIgnore(entry) {
+                Divider()
+                Menu("添加到忽略列表") {
+                    Button("/\(entry.path)") {
+                        Task { await session.ignore([entry]) }
+                    }
+                    if let wildcard = session.ignoreWildcard(for: entry) {
+                        Button(wildcard) {
+                            Task { await session.ignore([entry], pattern: wildcard) }
+                        }
+                    }
+                    Divider()
+                    Button("自定义规则…") { session.openIgnoreDialog(for: [entry]) }
+                }
+            }
         }
     }
 
@@ -290,6 +309,19 @@ struct CommitView: View {
                 Label("还原", systemImage: "arrow.uturn.backward")
             }
             .disabled(session.phase.isBusy)
+
+            Menu {
+                Button("按文件路径忽略") {
+                    Task { await session.ignore(session.checkedEntries) }
+                }
+                Button("自定义规则…") {
+                    session.openIgnoreDialog(for: session.checkedEntries)
+                }
+            } label: {
+                Label("忽略所选", systemImage: "eye.slash")
+            }
+            .disabled(session.phase.isBusy || !session.checkedEntries.contains(where: session.canIgnore))
+            .help("把勾选的文件写进 .gitignore；已跟踪的文件会同时取消跟踪（磁盘文件保留）")
 
             if session.phase.isBusy {
                 HStack(spacing: 6) {

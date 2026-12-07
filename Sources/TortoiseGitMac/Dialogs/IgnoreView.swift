@@ -65,9 +65,16 @@ final class IgnoreSession: DialogSession {
         }
         if ok {
             succeed("已忽略 \(selectedEntries.count) 项")
+            // 提交窗口等其他仓库窗口据此重新读状态，否则被忽略的文件还留在列表里
+            NotificationCenter.default.post(name: .tgitIgnoreRulesChanged, object: root)
             await load()
         }
     }
+}
+
+extension Notification.Name {
+    /// `.gitignore` 被本 App 改写；`object` 是仓库根 URL。
+    static let tgitIgnoreRulesChanged = Notification.Name("tgit.ignoreRulesChanged")
 }
 
 struct IgnoreView: View {
