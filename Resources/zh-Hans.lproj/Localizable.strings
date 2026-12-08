@@ -44,3 +44,41 @@
 "workbench.action.rescan" = "重新扫描这个仓库";
 "workbench.reveal.context" = "在 Finder 中显示";
 "workbench.copyPath" = "拷贝路径";
+
+"workbench.filter.placeholder" = "过滤改动";
+"workbench.filter.clear" = "清除过滤";
+"workbench.filter.empty" = "没有匹配的改动";
+"workbench.row.diff" = "显示差异";
+"workbench.row.hint" = "双击或按回车显示差异";
+"workbench.badge.unsupported" = "不支持角标";
+"workbench.aheadbehind.help" = "相对 %@ 的领先 / 落后提交数";
+"workbench.detached" = "分离头指针";
+"workbench.status.summary" = "%d 处改动 · 分支 %@";
+"workbench.status.selectedDiff" = "选中项的差异";
+"workbench.scan.age.seconds" = "扫描 %d 秒前";
+"workbench.scan.age.minutes" = "扫描 %d 分钟前";
+"workbench.scan.incremental" = "增量";
+"workbench.scan.full" = "全量";
+"workbench.state.modified" = "修改";
+"workbench.state.deleted" = "删除";
+"workbench.state.ignored" = "忽略";
+"workbench.state.readonly" = "只读";
+"workbench.state.submodule" = "子模块";
+"workbench.state.normal" = "正常";
+
+"url.error.title" = "TortoiseGit 无法执行这个操作";
+"url.error.parse" = "右键菜单传来的链接无法解析";
+"url.error.signature" = "「%@」的请求签名无效，已拒绝执行";
+"url.error.noRepo" = "「%@」没有指定仓库路径";
+"url.error.registryWrite" = "写注册表失败，仓库未移除：%@";
+
+"menubar.tooltip.dirty" = "%d 处改动待提交";
+"menubar.tooltip.clean" = "工作区干净";
+"menubar.conflicts" = "%d 冲突";
+"menubar.changes" = "%d 处改动";
+"menubar.clean" = "干净";
+"menubar.empty.detail" = "添加后这里会显示每个仓库的改动数";
+"menubar.open" = "打开主窗口";
+"menubar.refresh" = "刷新全部";
+"menubar.settings" = "设置…";
+"menubar.quit" = "退出 TortoiseGit";

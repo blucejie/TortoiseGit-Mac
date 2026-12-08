@@ -71,10 +71,15 @@ public enum DispatchJournal {
         try? FileManager.default.removeItem(at: url(in: channel))
     }
 
-    private static func timestamp(_ date: Date) -> String {
+    /// DateFormatter 创建开销大；它本身线程安全，全局共用一个。
+    private static let timestampFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "MM-dd HH:mm:ss.SSS"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private static func timestamp(_ date: Date) -> String {
+        timestampFormatter.string(from: date)
     }
 }

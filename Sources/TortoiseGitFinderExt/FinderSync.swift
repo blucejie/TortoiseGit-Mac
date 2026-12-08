@@ -34,6 +34,16 @@ final class FinderSync: FIFinderSync {
     private var trackedSet: Set<URL> = []
     private static let trackedLimit = 3000
 
+    /// 每个条目上次推给 Finder 的角标 id。重推时只推发生变化的，避免索引一变就重推几千个。
+    private var appliedBadges: [URL: String] = [:]
+
+    /// 正在被 Finder 观察的目录数（有窗口开着）。为 0 时轮询直接跳过。
+    private var observedDirectories = 0
+
+    /// `requestBadgeIdentifier` 里的节流刷新检查，最多每 0.5 秒做一次 stat。
+    private var lastRefreshCheck = Date.distantPast
+
+    // 所有可变状态只在主线程访问：FinderSync 回调、分布式通知、轮询定时器都落在主队列。
     private var pollTimer: DispatchSourceTimer?
 
     /// 菜单动作表。`NSMenuItem` 跨进程交给 Finder 时只有 plist 类型能活下来，
@@ -129,13 +139,19 @@ final class FinderSync: FIFinderSync {
     /// 为什么需要它：Finder 只在自己觉得必要时才调 `requestBadgeIdentifier`，
     /// 用户改完文件但目录窗口开着不动时，Finder 不会再问。没有这个轮询，
     /// 角标会一直停在旧状态直到手动刷新目录——TortoiseGit 用户会立刻察觉不对劲。
-    /// 代价是每 1.5 秒几个 stat，可以忽略。
+    ///
+    /// 定时器挂在主队列：`tracked` / `indexes` 这些状态也在 Finder 回调（主线程）里读写，
+    /// 分开队列会形成数据竞争。每次 tick 只有几个 stat，主线程负担可以忽略；
+    /// 没有任何窗口在观察仓库目录时直接跳过。
     private func startPolling() {
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 1.5, repeating: 1.5)
         timer.setEventHandler { [weak self] in
-            self?.refreshTrackedBadges(force: false)
-            self?.pollSelfTestFlag()
+            guard let self else { return }
+            if !self.tracked.isEmpty || self.observedDirectories > 0 {
+                self.refreshTrackedBadges(force: false)
+            }
+            self.pollSelfTestFlag()
         }
         timer.resume()
         pollTimer = timer
@@ -184,24 +200,30 @@ final class FinderSync: FIFinderSync {
     // MARK: - FIFinderSync
 
     override func beginObservingDirectory(at url: URL) {
+        observedDirectories += 1
         // 目录被打开时顺手确认注册表没变（用户刚在 App 里加了仓库的情形）
         maybeReloadRegistry()
     }
 
     override func endObservingDirectory(at url: URL) {
+        observedDirectories = max(0, observedDirectories - 1)
         // 目录关闭：把它的条目从 tracked 里摘掉，防止内存随浏览路径无限增长
         let prefix = url.path.hasSuffix("/") ? url.path : url.path + "/"
-        if tracked.count > Self.trackedLimit / 2 {
-            tracked.removeAll { $0.path.hasPrefix(prefix) }
-            trackedSet = Set(tracked)
-        }
+        guard tracked.contains(where: { $0.path.hasPrefix(prefix) }) else { return }
+        tracked.removeAll { $0.path.hasPrefix(prefix) }
+        trackedSet = Set(tracked)
+        appliedBadges = appliedBadges.filter { !$0.key.path.hasPrefix(prefix) }
     }
 
     override func requestBadgeIdentifier(for url: URL) {
         track(url)
         applyBadge(to: url)
         // Finder 第一次问某个目录时，索引可能还没进内存；顺手做一次节流的刷新检查
-        refreshTrackedBadges(force: false)
+        let now = Date()
+        if now.timeIntervalSince(lastRefreshCheck) > 0.5 {
+            lastRefreshCheck = now
+            refreshTrackedBadges(force: false)
+        }
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu {
@@ -209,7 +231,10 @@ final class FinderSync: FIFinderSync {
         let selection = controller.selectedItemURLs() ?? []
         let target = controller.targetedURL()
         let probe = selection.first ?? target
-        let root = probe.flatMap { repoRoot(in: $0) }
+        let root = probe.flatMap { probe -> URL? in
+            let path = probe.resolvingSymlinksInPath().standardizedFileURL.path
+            return repoRoot(inNormalizedPath: path).map { URL(fileURLWithPath: $0, isDirectory: true) }
+        }
 
         let context = MenuContext(selection: selection,
                                   target: target,
@@ -392,14 +417,25 @@ final class FinderSync: FIFinderSync {
     }
 
     private func applyBadge(to url: URL) {
-        let state = state(for: url)
+        let identifier = badgeIdentifier(for: url)
+        appliedBadges[url] = identifier
         let controller = FIFinderSyncController.default()
         // 空串 = 移除角标。必须显式清，否则文件状态变回正常后旧角标会留在图标上。
-        controller.setBadgeIdentifier(state.hasBadge ? state.badgeID : "", for: url)
+        controller.setBadgeIdentifier(identifier, for: url)
     }
 
-    /// 把 tracked 里的条目角标全部重算一遍。
-    /// - Parameter force: true 表示跳过"索引有没有变"的判断，强制重推（注册表/通知触发时用）。
+    /// 条目应当显示的角标 id；不在任何仓库内或没有索引时为空串。
+    private func badgeIdentifier(for url: URL) -> String {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        // 不在任何注册仓库内 → 不加角标（这是正确行为，不是退化）
+        guard let root = repoRoot(inNormalizedPath: path) else { return "" }
+        guard let reader = indexReader(for: URL(fileURLWithPath: root, isDirectory: true)) else { return "" }
+        let state = reader.state(forAbsolutePath: path)
+        return state.hasBadge ? state.badgeID : ""
+    }
+
+    /// 把 tracked 里的条目角标重算一遍，只把**状态变了**的条目重新推给 Finder。
+    /// - Parameter force: true 表示跳过"索引有没有变"的判断，强制重算（注册表/通知触发时用）。
     private func refreshTrackedBadges(force: Bool) {
         maybeReloadRegistry()
 
@@ -411,7 +447,12 @@ final class FinderSync: FIFinderSync {
         }
 
         guard !tracked.isEmpty else { return }
-        for url in tracked { applyBadge(to: url) }
+        for url in tracked {
+            let identifier = badgeIdentifier(for: url)
+            guard identifier != appliedBadges[url] else { continue }
+            appliedBadges[url] = identifier
+            FIFinderSyncController.default().setBadgeIdentifier(identifier, for: url)
+        }
     }
 
     /// 检查所有已注册仓库的索引文件 mtime 是否变化。
@@ -427,13 +468,6 @@ final class FinderSync: FIFinderSync {
             }
         }
         return changed
-    }
-
-    private func state(for url: URL) -> OverlayState {
-        // 不在任何注册仓库内 → 不加角标（这是正确行为，不是退化）
-        guard let root = repoRoot(in: url) else { return .normal }
-        guard let reader = indexReader(for: root) else { return .normal }
-        return reader.state(forAbsolutePath: url.resolvingSymlinksInPath().standardizedFileURL.path)
     }
 
     private func indexReader(for root: URL) -> BadgeIndexReader? {
@@ -456,16 +490,15 @@ final class FinderSync: FIFinderSync {
 
     // MARK: - 辅助
 
-    /// 最长前缀匹配：从任意深度的路径找到所属仓库根。
-    private func repoRoot(in url: URL) -> URL? {
-        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+    /// 最长前缀匹配：从任意深度的（已标准化）路径找到所属仓库根。
+    private func repoRoot(inNormalizedPath path: String) -> String? {
         var best: String?
         for root in repoRoots {
             if path == root || path.hasPrefix(root.hasSuffix("/") ? root : root + "/") {
                 if best == nil || root.count > best!.count { best = root }
             }
         }
-        return best.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        return best
     }
 
     private func log(_ message: String) {

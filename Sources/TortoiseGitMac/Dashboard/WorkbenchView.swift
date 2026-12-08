@@ -38,22 +38,32 @@ enum ChangeGroup: String, CaseIterable, Identifiable {
 }
 
 /// 一个仓库在列表里的一行数据。侧栏、菜单栏、工作台头部都用它，避免三处各算一遍。
+/// 计数在构造时算好：列表每重绘一次都要读它，不能现算。
 struct RepoOverview: Identifiable {
     let root: String
     let name: String
     let isFileProvider: Bool
     let status: RepoStatus?
+    /// 需要提交的改动数（不含忽略）
+    let changes: Int
+    let conflicts: Int
 
     var id: String { root }
 
-    /// 需要提交的改动数（不含忽略）
-    var changes: Int {
-        guard let status else { return 0 }
-        return status.fileStates.values.filter { $0 != .ignored }.count
-    }
-
-    var conflicts: Int {
-        status?.fileStates.values.filter { $0 == .conflicted }.count ?? 0
+    init(root: String, name: String, isFileProvider: Bool, status: RepoStatus?) {
+        self.root = root
+        self.name = name
+        self.isFileProvider = isFileProvider
+        self.status = status
+        var changes = 0
+        var conflicts = 0
+        for state in status?.fileStates.values ?? [:].values {
+            if state == .ignored { continue }
+            changes += 1
+            if state == .conflicted { conflicts += 1 }
+        }
+        self.changes = changes
+        self.conflicts = conflicts
     }
 
     var branch: String { status?.branch ?? "—" }
@@ -86,9 +96,7 @@ struct WorkbenchView: View {
     @ObservedObject var model = AppModel.shared
     @ObservedObject var workbench = WorkbenchModel.shared
 
-    private var overviews: [RepoOverview] {
-        workbench.overviews(repos: model.repos, statuses: model.repoStatuses)
-    }
+    private var overviews: [RepoOverview] { model.overviews }
 
     private var current: RepoOverview? {
         if let selection = workbench.selection,
@@ -265,8 +273,22 @@ struct RepoDetailView: View {
     @Binding var showsIgnored: Bool
 
     @State private var selectedPath: String?
+    /// 变更分组结果。只在扫描结果或「忽略项」开关变化时重算，选中行变化时直接读。
+    @State private var sections: [ChangeSection] = []
+    /// 过滤框内容（按相对路径匹配，不区分大小写）
+    @State private var filter = ""
 
     private var rootURL: URL { URL(fileURLWithPath: repo.root, isDirectory: true) }
+
+    /// 应用过滤后的分组；过滤条件为空时直接返回缓存
+    private var visibleSections: [ChangeSection] {
+        let keyword = filter.trimmingCharacters(in: .whitespaces)
+        guard !keyword.isEmpty else { return sections }
+        return sections.compactMap { section in
+            let items = section.items.filter { $0.relativePath.localizedCaseInsensitiveContains(keyword) }
+            return items.isEmpty ? nil : ChangeSection(group: section.group, items: items)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -285,6 +307,12 @@ struct RepoDetailView: View {
             statusBar
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: status, initial: true) { _, new in rebuildSections(new) }
+        .onChange(of: showsIgnored) { _, _ in rebuildSections(status) }
+    }
+
+    private func rebuildSections(_ status: RepoStatus?) {
+        sections = status.map(groupedEntries) ?? []
     }
 
     // MARK: 头部
@@ -296,7 +324,7 @@ struct RepoDetailView: View {
                     .font(TGType.font(15, weight: .semibold))
                     .lineLimit(1)
                 if repo.isFileProvider {
-                    pill("不支持角标", color: .orange)
+                    pill(L10n.t("workbench.badge.unsupported", "不支持角标"), color: .orange)
                 }
                 Spacer()
                 if let status {
@@ -311,9 +339,9 @@ struct RepoDetailView: View {
                         }
                         .font(TGType.font(9.5, design: .monospaced))
                         .foregroundStyle(.secondary)
-                        .help("相对 \(upstream) 的领先 / 落后提交数")
+                        .help(L10n.t("workbench.aheadbehind.help", "相对 %@ 的领先 / 落后提交数", [upstream]))
                     }
-                    pill(status.branch ?? "分离头指针",
+                    pill(status.branch ?? L10n.t("workbench.detached", "分离头指针"),
                          color: status.branch == nil ? .orange : .accentColor,
                          icon: "arrow.triangle.branch")
                 }
@@ -376,6 +404,35 @@ struct RepoDetailView: View {
 
             Spacer()
 
+            HStack(spacing: 4) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField(L10n.t("workbench.filter.placeholder", "过滤改动"), text: $filter)
+                    .textFieldStyle(.plain)
+                    .frame(width: 150)
+                    .accessibilityLabel(L10n.t("workbench.filter.placeholder", "过滤改动"))
+                if !filter.isEmpty {
+                    Button {
+                        filter = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.t("workbench.filter.clear", "清除过滤"))
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+            )
+
             Toggle(isOn: $showsIgnored) {
                 Text(L10n.t("workbench.ignored.toggle", "忽略项"))
                     .font(TGType.font(10.5))
@@ -411,20 +468,30 @@ struct RepoDetailView: View {
     // MARK: 变更列表
 
     private func changeList(_ status: RepoStatus) -> some View {
-        let groups = groupedEntries(status)
+        let groups = visibleSections
         return Group {
             if groups.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(TGType.font(30))
-                        .foregroundStyle(Color.green.opacity(0.75))
-                    Text(L10n.t("workbench.clean.title", "工作区干净"))
-                        .font(TGType.font(13, weight: .medium))
-                    Text(L10n.t("workbench.clean.detail", "没有需要提交的改动。改完文件回到这里会自动刷新。"))
-                        .font(TGType.font(10.5))
-                        .foregroundStyle(.secondary)
+                if !sections.isEmpty {
+                    // 有改动但都被过滤掉了
+                    VStack(spacing: 6) {
+                        Text(L10n.t("workbench.filter.empty", "没有匹配的改动"))
+                            .font(TGType.font(11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(TGType.font(30))
+                            .foregroundStyle(Color.green.opacity(0.75))
+                        Text(L10n.t("workbench.clean.title", "工作区干净"))
+                            .font(TGType.font(13, weight: .medium))
+                        Text(L10n.t("workbench.clean.detail", "没有需要提交的改动。改完文件回到这里会自动刷新。"))
+                            .font(TGType.font(10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(selection: $selectedPath) {
                     ForEach(groups, id: \.group) { section in
@@ -433,13 +500,13 @@ struct RepoDetailView: View {
                                 row(item)
                                     .tag(item.path)
                                     .contextMenu {
-                                        Button("显示差异") { openDiff(item.path) }
+                                        Button(L10n.t("workbench.row.diff", "显示差异")) { openDiff(item.path) }
                                         Button("Blame") {
                                             DialogRouter.shared.open(verb: .blame, root: rootURL,
                                                                      paths: [URL(fileURLWithPath: item.path)])
                                         }
                                         Divider()
-                                        Button("在 Finder 中显示") {
+                                        Button(L10n.t("workbench.reveal.context", "在 Finder 中显示")) {
                                             revealInFinder(item.path)
                                         }
                                     }
@@ -455,7 +522,18 @@ struct RepoDetailView: View {
                     }
                 }
                 .listStyle(.inset)
-                .onChange(of: selectedPath) { _, _ in }
+                .focusable()
+                // 回车 / 空格打开选中项的差异：之前只有双击一条路
+                .onKeyPress(.return) {
+                    guard let selectedPath else { return .ignored }
+                    openDiff(selectedPath)
+                    return .handled
+                }
+                .onKeyPress(.space) {
+                    guard let selectedPath else { return .ignored }
+                    openDiff(selectedPath)
+                    return .handled
+                }
             }
         }
     }
@@ -482,7 +560,7 @@ struct RepoDetailView: View {
         // 合成一句「修改，abc/def.swift」更有用。
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.state.shortLabel)，\(item.relativePath)")
-        .accessibilityHint("双击显示差异")
+        .accessibilityHint(L10n.t("workbench.row.hint", "双击或按回车显示差异"))
     }
 
     private func openDiff(_ path: String) {
@@ -495,14 +573,14 @@ struct RepoDetailView: View {
     private var statusBar: some View {
         HStack(spacing: 8) {
             if let status {
-                Text("\(repo.changes) 处改动 · 分支 \(status.branch ?? "—")")
+                Text(L10n.t("workbench.status.summary", "%d 处改动 · 分支 %@", [repo.changes, status.branch ?? "—"]))
                     .font(TGType.font(9.5, design: .monospaced))
                     .foregroundStyle(.secondary)
                 // 两段都是等宽小字，挨在一起会读成一句话（「分支 xxx 扫描 0 秒前」）
                 Text("·")
                     .font(TGType.font(9.5, design: .monospaced))
                     .foregroundStyle(.quaternary)
-                Text("扫描 \(Int(status.generatedAt.timeIntervalSinceNow * -1)) 秒前 · \(status.isIncremental ? "增量" : "全量") git \(Int(status.duration * 1000))ms")
+                ScanAgeText(status: status)
                     .font(TGType.font(9.5, design: .monospaced))
                     .foregroundStyle(.tertiary)
             } else {
@@ -512,7 +590,7 @@ struct RepoDetailView: View {
             }
             Spacer()
             if let selectedPath {
-                Button("选中项的差异") { openDiff(selectedPath) }
+                Button(L10n.t("workbench.status.selectedDiff", "选中项的差异")) { openDiff(selectedPath) }
                     .buttonStyle(.link)
                     .font(TGType.font(10))
             }
@@ -553,6 +631,33 @@ struct RepoDetailView: View {
     }
 }
 
+// MARK: - 扫描时间
+
+/// 「扫描 N 秒前」。用 TimelineView 每秒重绘一次，否则这个数字要等下一次界面刷新才会变。
+private struct ScanAgeText: View {
+    let status: RepoStatus
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            Text(text(now: context.date))
+        }
+    }
+
+    private func text(now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(status.generatedAt)))
+        let age: String
+        if seconds < 60 {
+            age = L10n.t("workbench.scan.age.seconds", "扫描 %d 秒前", [seconds])
+        } else {
+            age = L10n.t("workbench.scan.age.minutes", "扫描 %d 分钟前", [seconds / 60])
+        }
+        let mode = status.isIncremental
+            ? L10n.t("workbench.scan.incremental", "增量")
+            : L10n.t("workbench.scan.full", "全量")
+        return "\(age) · \(mode) git \(Int(status.duration * 1000))ms"
+    }
+}
+
 // MARK: - 状态图标
 
 extension OverlayState {
@@ -587,14 +692,14 @@ extension OverlayState {
     var shortLabel: String {
         switch self {
         case .conflicted: return L10n.t("workbench.group.conflicted", "冲突")
-        case .modified: return "修改"
+        case .modified: return L10n.t("workbench.state.modified", "修改")
         case .added: return L10n.t("workbench.group.added", "新增")
-        case .deleted: return "删除"
+        case .deleted: return L10n.t("workbench.state.deleted", "删除")
         case .unversioned: return L10n.t("workbench.group.unversioned", "未跟踪")
-        case .ignored: return "忽略"
-        case .readOnly: return "只读"
-        case .external: return "子模块"
-        case .normal: return "正常"
+        case .ignored: return L10n.t("workbench.state.ignored", "忽略")
+        case .readOnly: return L10n.t("workbench.state.readonly", "只读")
+        case .external: return L10n.t("workbench.state.submodule", "子模块")
+        case .normal: return L10n.t("workbench.state.normal", "正常")
         }
     }
 }

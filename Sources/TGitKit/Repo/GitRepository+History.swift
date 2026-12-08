@@ -110,7 +110,7 @@ extension GitRepository {
             if result.stderr.contains("does not have any commits") { return [] }
             throw GitError.nonZeroExit(result.exitCode, result.stderr)
         }
-        let formatter = ISO8601DateFormatter()
+        let formatter = Self.iso8601
         return result.stdoutText.split(separator: "\n").compactMap { line in
             let parts = line.split(separator: "\u{1f}", omittingEmptySubsequences: false).map(String.init)
             guard parts.count >= 4 else { return nil }
@@ -328,6 +328,13 @@ extension GitRepository {
         return items
     }
 
+    /// ISO8601 解析器。线程安全，模块内共用（reflog 与子模块提交都走它）。
+    static let iso8601: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
     public static func byteText(_ bytes: Int64) -> String {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB]
@@ -336,10 +343,14 @@ extension GitRepository {
     }
 
     public static func dateText(_ date: Date) -> String {
+        Self.dateFormatter.string(from: date)
+    }
+
+    private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: date)
-    }
+        return formatter
+    }()
 
     // MARK: - 冲突三方内容
 

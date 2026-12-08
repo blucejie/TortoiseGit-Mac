@@ -215,8 +215,7 @@ extension GitRepository {
            described.exitCode == 0 {
             describe = described.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
+        let formatter = Self.iso8601
         return SubmoduleCommit(hash: fields[0],
                                shortHash: fields[1],
                                subject: fields[2],

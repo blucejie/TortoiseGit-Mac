@@ -568,10 +568,14 @@ struct GraphView: View {
         }
     }
 
-    static func dateText(_ date: Date) -> String {
+    private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    static func dateText(_ date: Date) -> String {
+        dateFormatter.string(from: date)
     }
 }
 

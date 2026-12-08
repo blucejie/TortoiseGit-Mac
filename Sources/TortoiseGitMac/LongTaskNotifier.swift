@@ -78,6 +78,29 @@ final class LongTaskNotifier: ObservableObject {
         }
     }
 
+    /// 从 Finder 右键进来的动作没能执行时调用。
+    ///
+    /// 这种失败没有任何窗口可承载错误（对话框根本没打开），只写日志的话
+    /// 用户看到的就是「点了没反应」。不受长任务开关和时长阈值限制：这是用户刚发起的动作。
+    func failure(title: String, body: String) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        guard status != .denied else { NSSound.beep(); return }
+        if status == .notDetermined {
+            // 顺带把授权问掉；这一次的通知可能发不出去，先响一声
+            NSSound.beep()
+            prepare()
+        }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        ) { error in
+            if let error { NSLog("TortoiseGit：通知发送失败 —— %@", error.localizedDescription) }
+        }
+    }
+
     /// 被系统关掉时，设置页给一个直达入口。
     static func openSystemNotificationSettings() {
         let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")

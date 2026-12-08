@@ -44,3 +44,41 @@
 "workbench.action.rescan" = "Rescan this repository";
 "workbench.reveal.context" = "Reveal in Finder";
 "workbench.copyPath" = "Copy Path";
+
+"workbench.filter.placeholder" = "Filter changes";
+"workbench.filter.clear" = "Clear filter";
+"workbench.filter.empty" = "No changes match the filter";
+"workbench.row.diff" = "Show Diff";
+"workbench.row.hint" = "Double-click or press Return to show the diff";
+"workbench.badge.unsupported" = "No badge";
+"workbench.aheadbehind.help" = "Commits ahead / behind %@";
+"workbench.detached" = "Detached HEAD";
+"workbench.status.summary" = "%d changes · branch %@";
+"workbench.status.selectedDiff" = "Diff of selection";
+"workbench.scan.age.seconds" = "Scanned %ds ago";
+"workbench.scan.age.minutes" = "Scanned %d min ago";
+"workbench.scan.incremental" = "incremental";
+"workbench.scan.full" = "full";
+"workbench.state.modified" = "Modified";
+"workbench.state.deleted" = "Deleted";
+"workbench.state.ignored" = "Ignored";
+"workbench.state.readonly" = "Read-only";
+"workbench.state.submodule" = "Submodule";
+"workbench.state.normal" = "Normal";
+
+"url.error.title" = "TortoiseGit couldn't perform this action";
+"url.error.parse" = "The link sent from the Finder menu couldn't be parsed";
+"url.error.signature" = "The request for \"%@\" has an invalid signature and was rejected";
+"url.error.noRepo" = "\"%@\" was requested without a repository path";
+"url.error.registryWrite" = "Couldn't write the repository list; the repository was not removed: %@";
+
+"menubar.tooltip.dirty" = "%d changes to commit";
+"menubar.tooltip.clean" = "Working trees clean";
+"menubar.conflicts" = "%d conflicts";
+"menubar.changes" = "%d changes";
+"menubar.clean" = "Clean";
+"menubar.empty.detail" = "Each repository's change count shows up here";
+"menubar.open" = "Open Main Window";
+"menubar.refresh" = "Refresh All";
+"menubar.settings" = "Settings…";
+"menubar.quit" = "Quit TortoiseGit";

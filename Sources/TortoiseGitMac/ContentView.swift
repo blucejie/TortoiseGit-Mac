@@ -321,15 +321,24 @@ struct DiagnosticsBoard: View {
 
     // MARK: 日志
 
+    /// 日志单独成视图：每条日志只重绘这一块，诊断页其余部分不受影响。
     private var logSection: some View {
+        LogSection()
+    }
+}
+
+private struct LogSection: View {
+    @ObservedObject var logs = AppModel.shared.logs
+
+    var body: some View {
         SectionCard(title: "事件日志", systemImage: "list.bullet.rectangle") {
-            if model.log.isEmpty {
+            if logs.lines.isEmpty {
                 Text("暂无事件")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(model.log.prefix(60)) { line in
+                    ForEach(logs.lines.prefix(60)) { line in
                         HStack(alignment: .top, spacing: 8) {
                             Text(line.stamp)
                                 .font(.caption2.monospaced())

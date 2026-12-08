@@ -2,7 +2,7 @@ import Foundation
 import TGitCore
 
 /// 一个仓库的扫描结果。
-public struct RepoStatus: Sendable {
+public struct RepoStatus: Sendable, Equatable {
     public let root: URL
     /// 文件绝对路径 → 状态（只含非 normal 的条目）
     public let fileStates: [String: OverlayState]

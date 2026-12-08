@@ -12,9 +12,26 @@ struct LogLine: Identifiable {
     let isError: Bool
 
     var stamp: String {
+        Self.formatter.string(from: time)
+    }
+
+    /// DateFormatter 创建开销大，全局共用一个（只在主线程读）
+    private static let formatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss.SSS"
-        return formatter.string(from: time)
+        return formatter
+    }()
+}
+
+/// 事件日志。从 AppModel 里拆出来：扫描每完成一次都会写一行日志，
+/// 如果日志还挂在 AppModel 上，每写一行都会让所有观察 AppModel 的视图（含工作台）整体重算。
+@MainActor
+final class LogStore: ObservableObject {
+    @Published private(set) var lines: [LogLine] = []
+
+    func append(_ text: String, error: Bool) {
+        lines.insert(LogLine(text: text, isError: error), at: 0)
+        if lines.count > 200 { lines.removeLast(lines.count - 200) }
     }
 }
 
@@ -46,8 +63,11 @@ final class AppModel: ObservableObject {
     /// 每个仓库最近一次扫描的明细（工作台用它渲染变更列表与分支信息）
     @Published private(set) var repoStatuses: [String: RepoStatus] = [:]
 
-    // 日志
-    @Published private(set) var log: [LogLine] = []
+    /// 侧栏 / 菜单栏条目。仓库集合或扫描结果变化时算一次，视图只读不算。
+    @Published private(set) var overviews: [RepoOverview] = []
+
+    // 日志（独立对象，只有诊断页观察它）
+    let logs = LogStore()
 
     private var channel = SharedChannel.resolve()
     private var signer: LinkSigner?
@@ -80,7 +100,8 @@ final class AppModel: ObservableObject {
             append("⚠️ Finder 扩展读不到这个通道，角标不会工作", error: true)
         }
 
-        gitExecutor = GitExecutor()
+        // 与对话框共用同一个 executor：它只保存 git 路径与环境变量，多建一个只会多探测一次
+        gitExecutor = GitService.executor
         if let executor = gitExecutor {
             Task { @MainActor in
                 let binaryPath = await executor.binaryPath
@@ -99,6 +120,7 @@ final class AppModel: ObservableObject {
                 guard let self, let coordinator else { return }
                 self.statusSummaries = coordinator.summaries
                 self.repoStatuses = coordinator.lastStatus
+                self.rebuildOverviews()
             }
             self.coordinator = coordinator
         } else {
@@ -106,9 +128,15 @@ final class AppModel: ObservableObject {
         }
 
         repos = channel.readRegistry().repos
+        rebuildOverviews()
         coordinator?.apply(repos: repos)
         refreshExtensionState()
         refreshHeartbeat()
+    }
+
+    /// 仓库集合或扫描结果变了之后调用一次。
+    private func rebuildOverviews() {
+        overviews = WorkbenchModel.shared.overviews(repos: repos, statuses: repoStatuses)
     }
 
     /// 用户主动要打开控制面板（菜单项 / Dock 图标）。会被算作「不是启动副作用」，
@@ -128,19 +156,16 @@ final class AppModel: ObservableObject {
 
     /// 全部仓库合计的待提交改动数（忽略项不算），菜单栏图标显示它。
     var totalChanges: Int {
-        repoStatuses.values.reduce(0) { partial, status in
-            partial + status.fileStates.values.filter { $0 != .ignored }.count
-        }
+        overviews.reduce(0) { $0 + $1.changes }
     }
 
     var totalConflicts: Int {
-        repoStatuses.values.reduce(0) { partial, status in
-            partial + status.fileStates.values.filter { $0 == .conflicted }.count
-        }
+        overviews.reduce(0) { $0 + $1.conflicts }
     }
 
     func refresh() {
         repos = channel.readRegistry().repos
+        rebuildOverviews()
         coordinator?.apply(repos: repos)
         coordinator?.rescanAll(force: true)
         refreshExtensionState()
@@ -231,6 +256,8 @@ final class AppModel: ObservableObject {
         do {
             try channel.writeRegistry(registry)
             repos = registry.repos
+            rebuildOverviews()
+            rebuildOverviews()
             coordinator?.apply(repos: registry.repos)
             append("已注册仓库：\(standardized.path)", error: false)
             if FileProviderDetector.isFileProviderPath(standardized.path) {
@@ -268,8 +295,15 @@ final class AppModel: ObservableObject {
     func removeRepo(_ repo: RepoRef) {
         var registry = channel.readRegistry()
         registry.repos.removeAll { $0.root == repo.root }
-        try? channel.writeRegistry(registry)
+        do {
+            try channel.writeRegistry(registry)
+        } catch {
+            // 写不进去就不能假装已经移除：注册表还是旧的，角标也会继续显示
+            append("写注册表失败，仓库未移除：\(error)", error: true)
+            return
+        }
         repos = registry.repos
+        rebuildOverviews()
         coordinator?.apply(repos: registry.repos)
         append("已移除仓库：\(repo.root)", error: false)
         notifyExtensionConfigChanged()
@@ -303,6 +337,8 @@ final class AppModel: ObservableObject {
         guard let link = TGLink.parse(url) else {
             append("无法解析的 URL：\(url.absoluteString)", error: true)
             DispatchJournal.append("失败：URL 解析不了 \(url.absoluteString)", in: channel, source: "APP")
+            notifyFailure(L10n.t("url.error.title", "TortoiseGit 无法执行这个操作"),
+                          L10n.t("url.error.parse", "右键菜单传来的链接无法解析"))
             return
         }
 
@@ -321,7 +357,11 @@ final class AppModel: ObservableObject {
                 append(message + "  签名=\(ok ? "有效" : "无效")", error: !ok)
                 DispatchJournal.append("验签 verb=\(link.verb.rawValue) 结果=\(ok ? "有效" : "无效")",
                                        in: channel, source: "APP")
-                guard ok else { return }
+                guard ok else {
+                    notifyFailure(L10n.t("url.error.title", "TortoiseGit 无法执行这个操作"),
+                                  L10n.t("url.error.signature", "「%@」的请求签名无效，已拒绝执行", [verbTitle(link.verb)]))
+                    return
+                }
             } else {
                 append(message + "  ⚠️ 无签名（原型期放行）", error: true)
                 DispatchJournal.append("验签 verb=\(link.verb.rawValue) 结果=无签名放行", in: channel, source: "APP")
@@ -337,8 +377,16 @@ final class AppModel: ObservableObject {
             if let root = link.root {
                 var registry = channel.readRegistry()
                 registry.repos.removeAll { $0.root == root.path }
-                try? channel.writeRegistry(registry)
+                do {
+                    try channel.writeRegistry(registry)
+                } catch {
+                    notifyFailure(L10n.t("url.error.title", "TortoiseGit 无法执行这个操作"),
+                                  L10n.t("url.error.registryWrite", "写注册表失败，仓库未移除：%@", [error.localizedDescription]))
+                    return
+                }
                 repos = registry.repos
+                rebuildOverviews()
+            rebuildOverviews()
                 coordinator?.apply(repos: registry.repos)
                 notifyExtensionConfigChanged()
             }
@@ -374,6 +422,8 @@ final class AppModel: ObservableObject {
             guard let target = link.root ?? link.paths.first else {
                 append("「\(link.verb.rawValue)」没有指定仓库路径", error: true)
                 DispatchJournal.append("失败：\(link.verb.rawValue) 没有仓库路径", in: channel, source: "APP")
+                notifyFailure(L10n.t("url.error.title", "TortoiseGit 无法执行这个操作"),
+                              L10n.t("url.error.noRepo", "「%@」没有指定仓库路径", [verbTitle(link.verb)]))
                 return
             }
             let repoRoot = resolveRepoRoot(for: target)
@@ -461,7 +511,12 @@ final class AppModel: ObservableObject {
     }
 
     func append(_ text: String, error: Bool) {
-        log.insert(LogLine(text: text, isError: error), at: 0)
-        if log.count > 200 { log.removeLast(log.count - 200) }
+        logs.append(text, error: error)
+    }
+
+    /// 右键动作失败时让用户看见：这类失败没有窗口可承载，只写日志等于「点了没反应」。
+    private func notifyFailure(_ title: String, _ body: String) {
+        append(body, error: true)
+        LongTaskNotifier.shared.failure(title: title, body: body)
     }
 }

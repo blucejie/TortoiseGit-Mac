@@ -1211,10 +1211,14 @@ enum DateFormat {
         return absolute(date)
     }
 
-    static func absolute(_ date: Date) -> String {
+    private static let absoluteFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    static func absolute(_ date: Date) -> String {
+        absoluteFormatter.string(from: date)
     }
 }

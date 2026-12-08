@@ -16,10 +16,14 @@ public struct ShelfEntry: Identifiable, Equatable, Sendable {
     public let paths: [String]
 
     public var id: String { name }
-    public var displayDate: String {
+    private static let displayDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        return formatter.string(from: fileDate)
+        return formatter
+    }()
+
+    public var displayDate: String {
+        Self.displayDateFormatter.string(from: fileDate)
     }
 }
 

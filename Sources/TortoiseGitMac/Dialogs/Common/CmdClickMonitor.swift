@@ -6,13 +6,14 @@ import Foundation
 enum ClickDiag {
     static let url = URL(fileURLWithPath: "/tmp/tgit-cmdclick-debug.log")
 
+    private static let stampFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f
+    }()
+
     static func write(_ text: String) {
-        let stamp = { () -> String in
-            let f = DateFormatter()
-            f.dateFormat = "HH:mm:ss.SSS"
-            return f.string(from: Date())
-        }()
-        let line = "[\(stamp)] \(text)\n"
+        let line = "[\(Self.stampFormatter.string(from: Date()))] \(text)\n"
         if let handle = try? FileHandle(forWritingTo: url) {
             defer { try? handle.close() }
             if handle.seekToEndOfFile() > 2_000_000 { // 防无限增长

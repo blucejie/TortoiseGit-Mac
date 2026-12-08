@@ -78,12 +78,23 @@ private final class ExitWaiter: @unchecked Sendable {
 
 public actor GitExecutor {
     private let gitPath: String
-    private let baseEnvironment: [String: String]
+    private var baseEnvironment: [String: String]
     private var running: Set<Int32> = []
+
+    /// 进程环境里没有 SSH_AUTH_SOCK 时，由后台探测补上的值（见 GitEnvironment.detectSSHSocket）。
+    private var sshSocketOverride: String?
 
     public init(gitPath: String) {
         self.gitPath = gitPath
         self.baseEnvironment = GitEnvironment.make(gitPath: gitPath)
+        // 探测只在缺值时做；放在后台，避免在主线程（App 启动 / 首次开对话框）上卡住
+        if baseEnvironment["SSH_AUTH_SOCK"] == nil {
+            let executor = self
+            Task.detached(priority: .utility) {
+                let socket = await GitEnvironment.detectSSHSocket()
+                await executor.injectSSHSocket(socket)
+            }
+        }
     }
 
     public init?(locator: GitLocator = GitLocator()) {
@@ -92,6 +103,21 @@ public actor GitExecutor {
     }
 
     public var binaryPath: String { gitPath }
+
+    /// 后台探测完成后调用；进程环境自带 SSH_AUTH_SOCK 时忽略。
+    func injectSSHSocket(_ socket: String?) {
+        guard let socket, baseEnvironment["SSH_AUTH_SOCK"] == nil else { return }
+        sshSocketOverride = socket
+    }
+
+    /// 实际执行时用的环境：基础环境 + 运行期补上的 SSH socket + 本次调用的额外变量。
+    private func environment(extra: [String: String]) -> [String: String] {
+        var env = baseEnvironment
+        if env["SSH_AUTH_SOCK"] == nil, let sshSocketOverride {
+            env["SSH_AUTH_SOCK"] = sshSocketOverride
+        }
+        return env.merging(extra) { _, new in new }
+    }
 
     public func run(_ arguments: [String],
                     in directory: URL? = nil,
@@ -136,7 +162,7 @@ public actor GitExecutor {
             gitPath: gitPath,
             arguments: arguments,
             directory: directory,
-            environment: baseEnvironment.merging(extraEnvironment) { _, new in new },
+            environment: environment(extra: extraEnvironment),
             timeout: timeout,
             started: started
         )
@@ -152,7 +178,7 @@ public actor GitExecutor {
         return try await Self.execute(gitPath: gitPath,
                                       arguments: arguments,
                                       directory: directory,
-                                      environment: baseEnvironment,
+                                      environment: environment(extra: [:]),
                                       timeout: timeout,
                                       started: started,
                                       stdin: Data(input.utf8))

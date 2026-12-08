@@ -77,18 +77,58 @@ public enum GitEnvironment {
         env["GIT_SEQUENCE_EDITOR"] = "true"
         env["GIT_MERGE_AUTOEDIT"] = "no"
 
-        // GUI 进程里通常没有 SSH_AUTH_SOCK，缺失会导致 push/pull 莫名失败
-        if env["SSH_AUTH_SOCK"] == nil {
-            env["SSH_AUTH_SOCK"] = SSHAuthorization.socketPath()
+        // SSH_AUTH_SOCK 只做无 IO 的取值：进程环境 → 上次探测的缓存。
+        // 真正的探测（spawn launchctl / 登录 shell）在 `GitEnvironment.detectSSHSocket` 里
+        // 后台进行，结果由 GitExecutor 在执行命令时补进环境。
+        if env["SSH_AUTH_SOCK"] == nil, let cached = SSHAuthorization.cachedSocketPath() {
+            env["SSH_AUTH_SOCK"] = cached
         }
 
         return env
     }
+
+    /// 后台探测 ssh-agent socket 并缓存。重复调用只会在缓存失效时重新探测。
+    public static func detectSSHSocket() async -> String? {
+        if let cached = SSHAuthorization.cachedSocketPath() { return cached }
+        let found = await Task.detached(priority: .utility) {
+            SSHAuthorization.probeSocketPath()
+        }.value
+        if let found { SSHAuthorization.storeCachedSocketPath(found) }
+        return found
+    }
 }
 
 /// ssh-agent socket 的三级兜底探测。
+///
+/// 探测要 spawn 子进程（其中登录 shell 可能要跑几百毫秒到几秒），
+/// 所以只能在后台调用 `probeSocketPath()`；主线程只读缓存。
 public enum SSHAuthorization {
+    private static let cacheKey = "git.sshAuthSocket"
+    private static let lock = NSLock()
+
+    /// 同步入口，仅供诊断 CLI 使用；优先走缓存。
     public static func socketPath() -> String? {
+        if let cached = cachedSocketPath() { return cached }
+        guard let found = probeSocketPath() else { return nil }
+        storeCachedSocketPath(found)
+        return found
+    }
+
+    /// 缓存值只有在 socket 文件仍然存在时才算有效（重新登录后路径会变）。
+    static func cachedSocketPath() -> String? {
+        lock.lock(); defer { lock.unlock() }
+        guard let path = UserDefaults.standard.string(forKey: cacheKey),
+              FileManager.default.fileExists(atPath: path) else { return nil }
+        return path
+    }
+
+    static func storeCachedSocketPath(_ path: String) {
+        lock.lock(); defer { lock.unlock() }
+        UserDefaults.standard.set(path, forKey: cacheKey)
+    }
+
+    /// 会阻塞当前线程直到探测结束。
+    static func probeSocketPath() -> String? {
         // 1) launchd 当前会话
         if let value = launchctlGetenv("SSH_AUTH_SOCK") { return value }
         // 2) 登录 shell 里抓一次

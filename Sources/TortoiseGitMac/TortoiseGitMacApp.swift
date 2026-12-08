@@ -65,17 +65,15 @@ private struct MenuBarLabel: View {
             }
         }
         .help(model.totalChanges > 0
-              ? "\(model.totalChanges) 处改动待提交"
-              : "工作区干净")
+              ? L10n.t("menubar.tooltip.dirty", "%d 处改动待提交", [model.totalChanges])
+              : L10n.t("menubar.tooltip.clean", "工作区干净"))
     }
 }
 
 private struct MenuBarPanel: View {
     @ObservedObject var model = AppModel.shared
 
-    private var rows: [RepoOverview] {
-        WorkbenchModel.shared.overviews(repos: model.repos, statuses: model.repoStatuses)
-    }
+    private var rows: [RepoOverview] { model.overviews }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -83,9 +81,9 @@ private struct MenuBarPanel: View {
             Divider()
             if rows.isEmpty {
                 VStack(spacing: 6) {
-                    Text("还没有仓库")
+                    Text(L10n.t("workbench.empty.title", "还没有仓库"))
                         .font(TGType.font(11.5, weight: .medium))
-                    Text("添加后这里会显示每个仓库的改动数")
+                    Text(L10n.t("menubar.empty.detail", "添加后这里会显示每个仓库的改动数"))
                         .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                 }
@@ -117,11 +115,11 @@ private struct MenuBarPanel: View {
                 .font(TGType.font(11.5, weight: .semibold))
             Spacer()
             if model.totalConflicts > 0 {
-                Text("\(model.totalConflicts) 冲突")
+                Text(L10n.t("menubar.conflicts", "%d 冲突", [model.totalConflicts]))
                     .font(TGType.font(10, weight: .medium))
                     .foregroundStyle(.red)
             }
-            Text(model.totalChanges > 0 ? "\(model.totalChanges) 处改动" : "干净")
+            Text(model.totalChanges > 0 ? L10n.t("menubar.changes", "%d 处改动", [model.totalChanges]) : L10n.t("menubar.clean", "干净"))
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
         }
@@ -171,18 +169,18 @@ private struct MenuBarPanel: View {
 
     private var footer: some View {
         VStack(spacing: 1) {
-            menuButton("打开主窗口", "macwindow") {
+            menuButton(L10n.t("menubar.open", "打开主窗口"), "macwindow") {
                 AppModel.shared.showDashboard()
             }
-            menuButton("刷新全部", "arrow.clockwise") {
+            menuButton(L10n.t("menubar.refresh", "刷新全部"), "arrow.clockwise") {
                 AppModel.shared.refresh()
             }
-            menuButton("设置…", "gearshape") {
+            menuButton(L10n.t("menubar.settings", "设置…"), "gearshape") {
                 AppModel.shared.openWorkbench(repoRoot: nil)
                 DialogRouter.shared.openGlobalSettings()
             }
             Divider().padding(.vertical, 3)
-            menuButton("退出 TortoiseGit", "power") {
+            menuButton(L10n.t("menubar.quit", "退出 TortoiseGit"), "power") {
                 NSApp.terminate(nil)
             }
         }
