@@ -50,9 +50,23 @@ final class LogSession: ObservableObject {
     private var pageSize: Int { AppPreferences.logPageSize }
     private var loadTask: Task<Void, Never>?
 
+    /// `operationInProgress()` 返回的是 TGitKit 的中文代号（合并/拣选/还原提交/变基），
+    /// 比对仍用原值；显示时映射成本地化名。
+    static func displayName(forOperation operation: String) -> String {
+        switch operation {
+        case "拣选": return L10n.t("log.operation.cherryPick", "拣选")
+        case "还原提交": return L10n.t("log.operation.revert", "还原提交")
+        case "合并": return L10n.t("log.operation.merge", "合并")
+        case "变基": return L10n.t("log.operation.rebase", "变基")
+        default: return operation
+        }
+    }
+
     init(root: URL, repository: GitRepository) {
         self.root = root
         self.repository = repository
+        // 二进制文件要另外读两侧原始内容（见 `DiffMergeState.reloadBinary`）
+        mergeState.binaryRepository = repository
     }
 
     var visibleCommits: [CommitEntry] {
@@ -92,18 +106,18 @@ final class LogSession: ObservableObject {
     /// 解决冲突后继续被打断的拣选 / 反转
     func continueInterruptedOperation() async -> Bool {
         guard let operation = interruptedOperation else { return false }
-        let ok = await actions.run("继续\(operation)") {
+        let ok = await actions.run(L10n.t("log.action.continue", "继续%@", [Self.displayName(forOperation: operation)])) {
             let r = try await self.continueCommand(for: operation)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .success, text: "已继续并完成\(operation)", detail: nil)
+            notice = Notice(level: .success, text: L10n.t("log.notice.continueDone", "已继续并完成%@", [Self.displayName(forOperation: operation)]), detail: nil)
             await reload()
         } else {
             let conflicts = await repository.unmergedPaths()
             notice = Notice(level: conflicts.isEmpty ? .failure : .warning,
-                            text: conflicts.isEmpty ? "继续\(operation)失败" : "还有文件没解决冲突",
+                            text: conflicts.isEmpty ? L10n.t("log.notice.continueFailed", "继续%@失败", [Self.displayName(forOperation: operation)]) : L10n.t("log.notice.conflictsRemain", "还有文件没解决冲突"),
                             detail: conflicts.isEmpty ? actions.errorText
                                    : conflicts.joined(separator: "\n"))
         }
@@ -113,16 +127,16 @@ final class LogSession: ObservableObject {
     /// 放弃被打断的拣选 / 反转，回到操作前的状态
     func abortInterruptedOperation() async -> Bool {
         guard let operation = interruptedOperation else { return false }
-        let ok = await actions.run("中止\(operation)") {
+        let ok = await actions.run(L10n.t("log.action.abort", "中止%@", [Self.displayName(forOperation: operation)])) {
             let r = try await self.abortCommand(for: operation)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .info, text: "已中止\(operation)", detail: "工作区回到操作前的状态。")
+            notice = Notice(level: .info, text: L10n.t("log.notice.abortDone", "已中止%@", [Self.displayName(forOperation: operation)]), detail: L10n.t("log.notice.abortDetail", "工作区回到操作前的状态。"))
             await reload()
         } else {
-            notice = Notice(level: .failure, text: "中止\(operation)失败", detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.abortFailed", "中止%@失败", [Self.displayName(forOperation: operation)]), detail: actions.errorText)
         }
         return ok
     }
@@ -240,6 +254,8 @@ final class LogSession: ObservableObject {
                                                    options: mergeState.options,
                                                    contextLines: GitRepository.fullContextLines)
             compareDiff = result
+            // 二进制文件按同一对提交逐字节比较
+            mergeState.binaryContext = .diffMode(.range(range.older, range.newer))
             lastGitArguments = mergeState.options.gitArguments
         } catch {
             errorText = String(describing: error)
@@ -251,6 +267,9 @@ final class LogSession: ObservableObject {
         selectedPath = file.displayPath
         let single = UnifiedDiff(files: [file], rawText: "", duration: compareDiff.duration)
         diff = single
+        if let range = comparisonRange {
+            mergeState.binaryContext = .diffMode(.range(range.older, range.newer))
+        }
         mergeState.bindAndKeep(single)
     }
 
@@ -266,6 +285,7 @@ final class LogSession: ObservableObject {
                                                        contextLines: GitRepository.fullContextLines)
                 guard !Task.isCancelled else { return }
                 diff = result
+                mergeState.binaryContext = .diffMode(.commitFile(hash, file.path))
                 mergeState.bindAndKeep(result)
                 lastGitArguments = mergeState.options.gitArguments
             } catch {
@@ -295,17 +315,17 @@ final class LogSession: ObservableObject {
 
     /// 重置分支到某提交（对齐 TortoiseGit "Reset to this revision"）
     func resetBranch(to commit: CommitEntry, mode: GitRepository.GitResetMode) async -> Bool {
-        let ok = await actions.run("重置到 \(commit.shortHash)（\(mode.label)）") {
+        let ok = await actions.run(L10n.t("log.action.reset", "重置到 %@（%@）", [commit.shortHash, mode.label])) {
             let r = try await self.repository.reset(reference: commit.hash, mode: mode)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .success, text: "已重置到 \(commit.shortHash)", detail: nil)
+            notice = Notice(level: .success, text: L10n.t("log.notice.resetDone", "已重置到 %@", [commit.shortHash]), detail: nil)
             await reload()
             await clearStaleSelection()
         } else {
-            notice = Notice(level: .failure, text: "重置失败", detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.resetFailed", "重置失败"), detail: actions.errorText)
         }
         return ok
     }
@@ -313,23 +333,23 @@ final class LogSession: ObservableObject {
     /// 反转提交：git revert --no-commit，反向改动进暂存区不自动提交
     /// （对齐 TortoiseGit "Revert changes by this commit"）
     func revertCommit(_ commit: CommitEntry) async -> Bool {
-        let ok = await actions.run("反转提交 \(commit.shortHash)") {
+        let ok = await actions.run(L10n.t("log.action.revert", "反转提交 %@", [commit.shortHash])) {
             let r = try await self.repository.revertCommitNoCommit(hash: commit.hash)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .success, text: "反向改动已应用到暂存区",
-                            detail: "请到提交窗口确认并提交。")
+            notice = Notice(level: .success, text: L10n.t("log.notice.revertDone", "反向改动已应用到暂存区"),
+                            detail: L10n.t("log.notice.revertDoneDetail", "请到提交窗口确认并提交。"))
         } else {
             let conflicts = await repository.unmergedPaths()
             if !conflicts.isEmpty {
                 notice = Notice(level: .warning,
-                                text: "反转提交有冲突，反向改动已部分应用",
+                                text: L10n.t("log.notice.revertConflict", "反转提交有冲突，反向改动已部分应用"),
                                 detail: conflicts.joined(separator: "\n")
-                                    + "\n解决冲突后到提交窗口确认；要取消可执行 git revert --abort")
+                                    + "\n" + L10n.t("log.notice.revertConflictDetail", "解决冲突后到提交窗口确认；要取消可执行 git revert --abort"))
             } else {
-                notice = Notice(level: .failure, text: "反转提交失败", detail: actions.errorText)
+                notice = Notice(level: .failure, text: L10n.t("log.notice.revertFailed", "反转提交失败"), detail: actions.errorText)
             }
         }
         return ok
@@ -337,17 +357,17 @@ final class LogSession: ObservableObject {
 
     /// 检出某提交（分离 HEAD）
     func checkoutCommit(_ commit: CommitEntry) async -> Bool {
-        let ok = await actions.run("检出 \(commit.shortHash)") {
+        let ok = await actions.run(L10n.t("log.action.checkout", "检出 %@", [commit.shortHash])) {
             let r = try await self.repository.checkout(reference: commit.hash)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .info, text: "已检出 \(commit.shortHash)（分离 HEAD）",
-                            detail: "之后提交不会移动任何分支。")
+            notice = Notice(level: .info, text: L10n.t("log.notice.checkoutDone", "已检出 %@（分离 HEAD）", [commit.shortHash]),
+                            detail: L10n.t("log.notice.detachedDetail", "之后提交不会移动任何分支。"))
             await reload()
         } else {
-            notice = Notice(level: .failure, text: "检出失败", detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.checkoutFailed", "检出失败"), detail: actions.errorText)
         }
         return ok
     }
@@ -355,13 +375,13 @@ final class LogSession: ObservableObject {
     /// 拣选提交到当前分支：`git cherry-pick` 成功即产生一个新提交，
     /// 提交信息沿用原提交（与 TortoiseGit 的 Cherry-pick this commit 一致）。
     func cherryPick(_ commit: CommitEntry) async -> Bool {
-        let ok = await actions.run("拣选 \(commit.shortHash) 到当前分支") {
+        let ok = await actions.run(L10n.t("log.action.cherryPick", "拣选 %@ 到当前分支", [commit.shortHash])) {
             let r = try await self.repository.cherryPick(commit.hash)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .success, text: "已把 \(commit.shortHash) 拣选到当前分支",
+            notice = Notice(level: .success, text: L10n.t("log.notice.cherryPickDone", "已把 %@ 拣选到当前分支", [commit.shortHash]),
                             detail: commit.subject)
             await reload()
         } else {
@@ -370,12 +390,11 @@ final class LogSession: ObservableObject {
             let conflicts = await repository.unmergedPaths()
             if !conflicts.isEmpty {
                 notice = Notice(level: .warning,
-                                text: "拣选有冲突，需要先解决",
+                                text: L10n.t("log.notice.cherryPickConflict", "拣选有冲突，需要先解决"),
                                 detail: conflicts.joined(separator: "\n")
-                                    + "\n解决冲突后到提交窗口确认，再执行 git cherry-pick --continue；"
-                                    + "\n要放弃这次拣选请执行 git cherry-pick --abort。")
+                                    + "\n" + L10n.t("log.notice.cherryPickConflictDetail", "解决冲突后到提交窗口确认，再执行 git cherry-pick --continue；\n要放弃这次拣选请执行 git cherry-pick --abort。"))
             } else {
-                notice = Notice(level: .failure, text: "拣选失败", detail: actions.errorText)
+                notice = Notice(level: .failure, text: L10n.t("log.notice.cherryPickFailed", "拣选失败"), detail: actions.errorText)
             }
         }
         return ok
@@ -383,18 +402,18 @@ final class LogSession: ObservableObject {
 
     /// 在某个提交上创建分支（可选创建后切换过去）
     func createBranch(named name: String, at commit: CommitEntry, checkout: Bool) async -> Bool {
-        let ok = await actions.run("创建分支 \(name)（起点 \(commit.shortHash)）") {
+        let ok = await actions.run(L10n.t("log.action.createBranch", "创建分支 %@（起点 %@）", [name, commit.shortHash])) {
             let r = try await self.repository.createBranch(name, at: commit.hash, checkout: checkout)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
             notice = Notice(level: .success,
-                            text: checkout ? "已创建并切换到分支 \(name)" : "已创建分支 \(name)",
-                            detail: "起点 \(commit.shortHash)（\(commit.subject)）")
+                            text: checkout ? L10n.t("log.notice.branchCreatedCheckout", "已创建并切换到分支 %@", [name]) : L10n.t("log.notice.branchCreated", "已创建分支 %@", [name]),
+                            detail: L10n.t("log.notice.branchDetail", "起点 %@（%@）", [commit.shortHash, commit.subject]))
             await reload()
         } else {
-            notice = Notice(level: .failure, text: "创建分支失败", detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.branchFailed", "创建分支失败"), detail: actions.errorText)
         }
         return ok
     }
@@ -402,17 +421,20 @@ final class LogSession: ObservableObject {
     /// 在某个提交上打标签；`message` 为空时创建轻量标签
     func createTag(named name: String, message: String?, at commit: CommitEntry) async -> Bool {
         let annotated = !(message ?? "").isEmpty
-        let ok = await actions.run("在 \(commit.shortHash) 上打\(annotated ? "附注" : "轻量")标签 \(name)") {
+        let ok = await actions.run(L10n.t("log.action.createTag", "在 %@ 上打%@标签 %@",
+                                          [commit.shortHash,
+                                           annotated ? L10n.t("log.tag.annotated", "附注") : L10n.t("log.tag.lightweight", "轻量"),
+                                           name])) {
             let r = try await self.repository.createTag(name, message: message, at: commit.hash)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .success, text: "已创建标签 \(name)",
-                            detail: "指向 \(commit.shortHash)；要发布到远程还需单独推送标签。")
+            notice = Notice(level: .success, text: L10n.t("log.notice.tagCreated", "已创建标签 %@", [name]),
+                            detail: L10n.t("log.notice.tagDetail", "指向 %@；要发布到远程还需单独推送标签。", [commit.shortHash]))
             await reload()
         } else {
-            notice = Notice(level: .failure, text: "创建标签失败", detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.tagFailed", "创建标签失败"), detail: actions.errorText)
         }
         return ok
     }
@@ -422,17 +444,17 @@ final class LogSession: ObservableObject {
     /// 最新提交走 amend（不动其它提交）；历史提交只能 rebase，
     /// 会重写它之后所有提交的提交号——这一点必须在确认框里说清楚。
     func editMessage(of commit: CommitEntry, to message: String) async -> Bool {
-        let ok = await actions.run("改写 \(commit.shortHash) 的提交信息") {
+        let ok = await actions.run(L10n.t("log.action.reword", "改写 %@ 的提交信息", [commit.shortHash])) {
             let r = try await self.repository.rewordCommit(hash: commit.hash, message: message)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .success, text: "已改写提交信息",
-                            detail: "提交号已变化；如果这条提交已经推送过，需要强推才能覆盖远程。")
+            notice = Notice(level: .success, text: L10n.t("log.notice.rewordDone", "已改写提交信息"),
+                            detail: L10n.t("log.notice.rewordDoneDetail", "提交号已变化；如果这条提交已经推送过，需要强推才能覆盖远程。"))
             await reload()
         } else {
-            notice = Notice(level: .failure, text: "改写提交信息失败", detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.rewordFailed", "改写提交信息失败"), detail: actions.errorText)
         }
         return ok
     }
@@ -440,17 +462,17 @@ final class LogSession: ObservableObject {
     /// 把文件恢复到某个提交的版本（同时更新暂存区与工作区）
     func restoreFile(_ path: String, from hash: String) async -> Bool {
         let name = (path as NSString).lastPathComponent
-        let ok = await actions.run("恢复 \(name) 到 \(String(hash.prefix(8)))") {
+        let ok = await actions.run(L10n.t("log.action.restore", "恢复 %@ 到 %@", [name, String(hash.prefix(8))])) {
             let r = try await self.repository.restoreFile(path: path, from: hash)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
             notice = Notice(level: .success,
-                            text: "已把 \(name) 恢复到 \(String(hash.prefix(8))) 的版本",
-                            detail: "已暂存，可在提交窗口确认。")
+                            text: L10n.t("log.notice.restoreDone", "已把 %@ 恢复到 %@ 的版本", [name, String(hash.prefix(8))]),
+                            detail: L10n.t("log.notice.restoreDoneDetail", "已暂存，可在提交窗口确认。"))
         } else {
-            notice = Notice(level: .failure, text: "恢复文件失败", detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.restoreFailed", "恢复文件失败"), detail: actions.errorText)
         }
         return ok
     }
@@ -520,68 +542,68 @@ struct LogView: View {
         .frame(minWidth: 980, minHeight: 600)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { await session.reload() }
-        .alert("重置分支？", isPresented: Binding(
+        .alert(L10n.t("log.alert.resetTitle", "重置分支？"), isPresented: Binding(
             get: { pendingReset != nil },
             set: { if !$0 { pendingReset = nil } }
         ), presenting: pendingReset) { commit, mode in
-            Button("取消", role: .cancel) { pendingReset = nil }
-            Button("重置", role: .destructive) {
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) { pendingReset = nil }
+            Button(L10n.t("log.alert.resetButton", "重置"), role: .destructive) {
                 pendingReset = nil
                 Task { _ = await session.resetBranch(to: commit, mode: mode) }
             }
         } message: { commit, mode in
             Text(mode == .hard
-                 ? "把当前分支重置到 \(commit.shortHash) 并永久丢弃所有未提交改动（含暂存区）。\n丢弃的改动内容无法通过引用日志找回。建议先备份到新分支。"
-                 : "把当前分支重置到 \(commit.shortHash)（\(mode.label)）。\n这一步可以用引用日志撤销，但工作区的改动可能丢失。")
+                 ? L10n.t("log.alert.resetHard", "把当前分支重置到 %@ 并永久丢弃所有未提交改动（含暂存区）。\n丢弃的改动内容无法通过引用日志找回。建议先备份到新分支。", [commit.shortHash])
+                 : L10n.t("log.alert.resetSoft", "把当前分支重置到 %@（%@）。\n这一步可以用引用日志撤销，但工作区的改动可能丢失。", [commit.shortHash, mode.label]))
         }
-        .alert("反转此提交？", isPresented: Binding(
+        .alert(L10n.t("log.alert.revertTitle", "反转此提交？"), isPresented: Binding(
             get: { pendingRevert != nil },
             set: { if !$0 { pendingRevert = nil } }
         ), presenting: pendingRevert) { commit in
-            Button("取消", role: .cancel) { pendingRevert = nil }
-            Button("反转", role: .destructive) {
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) { pendingRevert = nil }
+            Button(L10n.t("log.alert.revertButton", "反转"), role: .destructive) {
                 pendingRevert = nil
                 Task { _ = await session.revertCommit(commit) }
             }
         } message: { commit in
-            Text("把 \(commit.shortHash)（\(commit.subject)）的反向改动应用到暂存区和工作区，不会自动提交。\n之后请在提交窗口确认。若有冲突会在日志窗口提示。")
+            Text(L10n.t("log.alert.revertMessage", "把 %@（%@）的反向改动应用到暂存区和工作区，不会自动提交。\n之后请在提交窗口确认。若有冲突会在日志窗口提示。", [commit.shortHash, commit.subject]))
         }
-        .alert("拣选此提交？", isPresented: Binding(
+        .alert(L10n.t("log.alert.cherryPickTitle", "拣选此提交？"), isPresented: Binding(
             get: { pendingCherryPick != nil },
             set: { if !$0 { pendingCherryPick = nil } }
         ), presenting: pendingCherryPick) { commit in
-            Button("取消", role: .cancel) { pendingCherryPick = nil }
-            Button("拣选") {
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) { pendingCherryPick = nil }
+            Button(L10n.t("log.alert.cherryPickButton", "拣选")) {
                 pendingCherryPick = nil
                 Task { _ = await session.cherryPick(commit) }
             }
         } message: { commit in
-            Text("把 \(commit.shortHash)（\(commit.subject)）的改动应用到当前分支，并立即产生一个新提交。\n有冲突时会停下来，需要先解决冲突；要放弃可以再拣选一次失败后用 git cherry-pick --abort。")
+            Text(L10n.t("log.alert.cherryPickMessage", "把 %@（%@）的改动应用到当前分支，并立即产生一个新提交。\n有冲突时会停下来，需要先解决冲突；要放弃可以再拣选一次失败后用 git cherry-pick --abort。", [commit.shortHash, commit.subject]))
         }
-        .alert("检出此版本？", isPresented: Binding(
+        .alert(L10n.t("log.alert.checkoutTitle", "检出此版本？"), isPresented: Binding(
             get: { pendingCheckout != nil },
             set: { if !$0 { pendingCheckout = nil } }
-        ), presenting: pendingCheckout) { request in            Button("取消", role: .cancel) { pendingCheckout = nil }
-            Button("检出", role: .destructive) {
+        ), presenting: pendingCheckout) { request in            Button(L10n.t("common.cancel", "取消"), role: .cancel) { pendingCheckout = nil }
+            Button(L10n.t("log.alert.checkoutButton", "检出"), role: .destructive) {
                 pendingCheckout = nil
                 Task { _ = await session.checkoutCommit(request.commit) }
             }
         } message: { request in
             Text(request.isDirty
-                 ? "工作区有未提交改动。切换到 \(request.commit.shortHash)（分离 HEAD）会尝试携带改动，失败则拒绝切换。建议先提交或储藏。"
-                 : "将切换到 \(request.commit.shortHash) 的分离 HEAD。之后提交不会移动任何分支。")
+                 ? L10n.t("log.alert.checkoutDirty", "工作区有未提交改动。切换到 %@（分离 HEAD）会尝试携带改动，失败则拒绝切换。建议先提交或储藏。", [request.commit.shortHash])
+                 : L10n.t("log.alert.checkoutClean", "将切换到 %@ 的分离 HEAD。之后提交不会移动任何分支。", [request.commit.shortHash]))
         }
-        .alert("恢复文件？", isPresented: Binding(
+        .alert(L10n.t("log.alert.restoreTitle", "恢复文件？"), isPresented: Binding(
             get: { pendingRestore != nil },
             set: { if !$0 { pendingRestore = nil } }
         ), presenting: pendingRestore) { target in
-            Button("取消", role: .cancel) { pendingRestore = nil }
-            Button("恢复", role: .destructive) {
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) { pendingRestore = nil }
+            Button(L10n.t("log.alert.restoreButton", "恢复"), role: .destructive) {
                 pendingRestore = nil
                 Task { _ = await session.restoreFile(target.path, from: target.hash) }
             }
         } message: { target in
-            Text("「\(target.path)」将被覆盖为 \(String(target.hash.prefix(8))) 的版本（同时更新暂存区与工作区），\n当前对该文件的未提交改动会丢失。")
+            Text(L10n.t("log.alert.restoreMessage", "「%@」将被覆盖为 %@ 的版本（同时更新暂存区与工作区），\n当前对该文件的未提交改动会丢失。", [target.path, String(target.hash.prefix(8))]))
         }
     }
 
@@ -590,28 +612,29 @@ struct LogView: View {
     @ViewBuilder
     private func interruptedBanner(_ operation: String) -> some View {
         let handled = operation == "拣选" || operation == "还原提交"
+        let shown = LogSession.displayName(forOperation: operation)
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(TGType.font(11))
                 .foregroundStyle(.orange)
-            Text("\(operation)还没完成")
+            Text(L10n.t("log.banner.interrupted", "%@ 还没完成", [shown]))
                 .font(TGType.font(11, weight: .semibold))
             if handled {
-                Text("冲突解决后点「继续」，或「中止」回到操作前的状态")
+                Text(L10n.t("log.banner.interruptedHint", "冲突解决后点「继续」，或「中止」回到操作前的状态"))
                     .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             } else {
-                Text("请到对应的窗口处理")
+                Text(L10n.t("log.banner.gotoWindow", "请到对应的窗口处理"))
                     .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             }
             Spacer()
             if handled {
-                Button("继续") {
+                Button(L10n.t("log.banner.continueButton", "继续")) {
                     Task { _ = await session.continueInterruptedOperation() }
                 }
                 .disabled(session.actions.busy)
-                Button("中止") {
+                Button(L10n.t("log.banner.abortButton", "中止")) {
                     Task { _ = await session.abortInterruptedOperation() }
                 }
                 .disabled(session.actions.busy)
@@ -635,7 +658,7 @@ struct LogView: View {
             Image(systemName: "arrow.left.arrow.right.circle.fill")
                 .foregroundStyle(Color.accentColor)
                 .font(TGType.font(11))
-            Text("对比模式")
+            Text(L10n.t("log.compare.mode", "对比模式"))
                 .font(TGType.font(10.5, weight: .semibold))
             if let range = session.comparisonRange {
                 Text("\(String(range.older.prefix(8))) ↔ \(String(range.newer.prefix(8)))")
@@ -643,11 +666,11 @@ struct LogView: View {
                     .foregroundStyle(.secondary)
             }
             if !session.compareDiff.isEmpty {
-                Text("\(session.compareDiff.files.count) 个文件 · +\(session.compareDiff.totalAdded) −\(session.compareDiff.totalDeleted)")
+                Text(L10n.t("log.compare.summary", "%d 个文件 · +%d −%d", [session.compareDiff.files.count, session.compareDiff.totalAdded, session.compareDiff.totalDeleted]))
                     .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
-            Text("⌘ 点击其他提交可更换对比对象")
+            Text(L10n.t("log.compare.hint", "⌘ 点击其他提交可更换对比对象"))
                 .font(TGType.font(10))
                 .foregroundStyle(.tertiary)
             Spacer()
@@ -656,7 +679,7 @@ struct LogView: View {
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "xmark.circle.fill")
-                    Text("退出对比")
+                    Text(L10n.t("log.compare.exit", "退出对比"))
                 }
                 .font(TGType.font(10))
             }
@@ -670,18 +693,18 @@ struct LogView: View {
     /// 提交行右键菜单（对齐 TortoiseGit 日志右键）
     @ViewBuilder
     private func commitContextMenu(_ commit: CommitEntry) -> some View {
-        Button("复制提交号") {
+        Button(L10n.t("log.menu.copyHash", "复制提交号")) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(commit.hash, forType: .string)
         }
-        Button("复制提交信息") {
+        Button(L10n.t("log.menu.copySubject", "复制提交信息")) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(commit.subject, forType: .string)
         }
         Divider()
         // 对齐 TortoiseGit 日志右键的「Compare with working tree」：
         // 在提交行上是整份提交 ↔ 工作区（多文件窗口），在文件行上是单个文件。
-        Button("与工作区比较（此提交的所有文件）") {
+        Button(L10n.t("log.menu.compareWorktreeCommit", "与工作区比较（此提交的所有文件）")) {
             DialogRouter.shared.openCompareWithWorktree(root: session.root,
                                                         relativePath: "",
                                                         commit: commit.hash)
@@ -690,51 +713,51 @@ struct LogView: View {
         if session.isComparing {
             // 对比态：点击的对象不是副选时可换副选 / 退出
             if session.comparisonHash != commit.hash {
-                Button("切换对比对象") {
+                Button(L10n.t("log.menu.switchCompare", "切换对比对象")) {
                     Task { await session.toggleComparison(with: commit) }
                 }
                 .disabled(session.selectedHash == commit.hash)
             }
-            Button("退出对比模式") {
+            Button(L10n.t("log.menu.exitCompare", "退出对比模式")) {
                 Task { await session.exitComparison() }
             }
         } else {
-            Button("与所选版本对比") {
+            Button(L10n.t("log.menu.compareWith", "与所选版本对比")) {
                 Task { await session.toggleComparison(with: commit) }
             }
             .disabled(session.selectedHash == commit.hash)
         }
         Divider()
-        Button("在此提交上创建分支…") {
+        Button(L10n.t("log.menu.branchHere", "在此提交上创建分支…")) {
             createBranch(at: commit)
         }
-        Button("在此提交上打标签…") {
+        Button(L10n.t("log.menu.tagHere", "在此提交上打标签…")) {
             createTag(at: commit)
         }
-        Button("编辑提交信息…") {
+        Button(L10n.t("log.menu.editMessage", "编辑提交信息…")) {
             editMessage(of: commit)
         }
         if !commit.isMerge {
-            Button("拣选此提交到当前分支…") {
+            Button(L10n.t("log.menu.cherryPickHere", "拣选此提交到当前分支…")) {
                 pendingCherryPick = commit
             }
         }
-        Button("导出此版本…") {
+        Button(L10n.t("log.menu.exportHere", "导出此版本…")) {
             DialogRouter.shared.open(verb: .export, root: session.root, revision: commit.hash)
         }
         Divider()
         ForEach(GitRepository.GitResetMode.allCases, id: \.self) { mode in
-            Button("重置分支到此版本（\(mode.label)）") {
+            Button(L10n.t("log.menu.resetHere", "重置分支到此版本（%@）", [mode.label])) {
                 pendingReset = (commit, mode)
             }
         }
         Divider()
         if !commit.isMerge {
-            Button("反转此提交（应用反向改动到工作区）") {
+            Button(L10n.t("log.menu.revertHere", "反转此提交（应用反向改动到工作区）")) {
                 pendingRevert = commit
             }
         }
-        Button("检出此版本（分离 HEAD）") {
+        Button(L10n.t("log.menu.checkoutHere", "检出此版本（分离 HEAD）")) {
             Task { await requestCheckout(commit) }
         }
     }
@@ -755,21 +778,20 @@ struct LogView: View {
     private func editMessage(of commit: CommitEntry) {
         let initial = commit.body.isEmpty ? commit.subject : commit.subject + "\n\n" + commit.body
         guard let message = InputPrompt.multiline(
-            title: "改写 \(commit.shortHash) 的提交信息",
-            message: "第一行是标题，之后空一行写正文。",
+            title: L10n.t("log.prompt.rewordTitle", "改写 %@ 的提交信息", [commit.shortHash]),
+            message: L10n.t("log.prompt.rewordMessage", "第一行是标题，之后空一行写正文。"),
             initial: initial,
-            confirm: "保存"
+            confirm: L10n.t("common.save", "保存")
         ) else { return }
 
         let isHead = session.commits.first?.hash == commit.hash
         if !isHead {
             let behind = session.commits.prefix { $0.hash != commit.hash }.count
             let alert = NSAlert()
-            alert.messageText = "改写历史提交？"
-            alert.informativeText = "这条提交不是最新提交，改写信息会把包括它在内的 \(behind + 1) 条提交"
-                + "重写成新的提交号。已经推送过的分支需要强推才能覆盖远程。"
-            alert.addButton(withTitle: "改写")
-            alert.addButton(withTitle: "取消")
+            alert.messageText = L10n.t("log.alert.rewordHistoryTitle", "改写历史提交？")
+            alert.informativeText = L10n.t("log.alert.rewordHistoryMessage", "这条提交不是最新提交，改写信息会把包括它在内的 %d 条提交重写成新的提交号。已经推送过的分支需要强推才能覆盖远程。", [behind + 1])
+            alert.addButton(withTitle: L10n.t("log.alert.rewordButton", "改写"))
+            alert.addButton(withTitle: L10n.t("common.cancel", "取消"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
 
@@ -781,11 +803,11 @@ struct LogView: View {
             Button {
                 Task { await session.reload() }
             } label: {
-                Label("刷新", systemImage: "arrow.clockwise")
+                Label(L10n.t("common.refresh", "刷新"), systemImage: "arrow.clockwise")
             }
             .disabled(session.isLoading)
 
-            TextField("过滤提交信息 / 作者 / 哈希", text: $session.filter)
+            TextField(L10n.t("log.filter.placeholder", "过滤提交信息 / 作者 / 哈希"), text: $session.filter)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 260)
 
@@ -803,8 +825,8 @@ struct LogView: View {
                             .font(TGType.font(9))
                     }
                     .buttonStyle(.borderless)
-                    .help("清除路径过滤")
-                    .accessibilityLabel("清除路径过滤")
+                    .help(L10n.t("log.filter.clearPath", "清除路径过滤"))
+                    .accessibilityLabel(L10n.t("log.filter.clearPath", "清除路径过滤"))
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
@@ -816,7 +838,7 @@ struct LogView: View {
             if session.isLoading {
                 ProgressView().controlSize(.small)
             }
-            Text("\(session.commits.count) 个提交")
+            Text(L10n.t("log.count.commits", "%d 个提交", [session.commits.count]))
                 .font(TGType.font(10.5))
                 .foregroundStyle(.secondary)
         }
@@ -829,7 +851,7 @@ struct LogView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if let errorText = session.errorText, session.commits.isEmpty {
-                    EmptyStateView(text: "读取日志失败",
+                    EmptyStateView(text: L10n.t("log.error.loadFailed", "读取日志失败"),
                                    systemImage: "exclamationmark.triangle",
                                    detail: errorText)
                         .frame(height: 200)
@@ -860,7 +882,7 @@ struct LogView: View {
                 if session.hasMore {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text("载入更多…").font(TGType.font(10.5)).foregroundStyle(.secondary)
+                        Text(L10n.t("log.loading.more", "载入更多…")).font(TGType.font(10.5)).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 10)
                 }
@@ -877,7 +899,7 @@ struct LogView: View {
                 changedFiles
                     .frame(minWidth: 200, idealWidth: 240)
                 EmbeddedMergeDiffView(state: session.mergeState,
-                                      emptyText: session.selectedPath == nil ? "选择文件查看补丁" : "没有可显示的差异",
+                                      emptyText: session.selectedPath == nil ? L10n.t("log.empty.selectFile", "选择文件查看补丁") : L10n.t("log.empty.noDiff", "没有可显示的差异"),
                                       onChange: { session.optionsChanged($0) })
                     .frame(minWidth: 280)
             }
@@ -917,7 +939,7 @@ struct LogView: View {
                     Label(DateFormat.absolute(commit.authorDate), systemImage: "clock")
                     Label(commit.displayHash, systemImage: "number")
                     if commit.parents.count > 1 {
-                        Label("合并 \(commit.parents.count) 个父提交", systemImage: "arrow.triangle.branch")
+                        Label(L10n.t("log.info.mergeParents", "合并 %d 个父提交", [commit.parents.count]), systemImage: "arrow.triangle.branch")
                     }
                     Spacer()
                 }
@@ -943,14 +965,14 @@ struct LogView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: .windowBackgroundColor))
         } else {
-            EmptyStateView(text: "未选择提交", systemImage: "clock")
+            EmptyStateView(text: L10n.t("log.empty.noCommit", "未选择提交"), systemImage: "clock")
         }
     }
 
     private var changedFiles: some View {
         VStack(spacing: 0) {
             HStack(spacing: 5) {
-                Text(session.isComparing ? "对比变更" : "变更文件")
+                Text(session.isComparing ? L10n.t("log.files.comparing", "对比变更") : L10n.t("log.files.changed", "变更文件"))
                     .font(TGType.font(10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 if session.isComparing {
@@ -1016,17 +1038,17 @@ struct LogView: View {
         .help(change.path)
         .contextMenu {
             if let hash = session.selectedHash {
-                Button("与工作区比较") {
+                Button(L10n.t("log.menu.compareWorktree", "与工作区比较")) {
                     DialogRouter.shared.openCompareWithWorktree(root: session.root,
                                                                 relativePath: change.path,
                                                                 commit: hash)
                 }
                 .disabled(change.change == .deleted)
-                Button("把此文件恢复到选中提交的版本") {
+                Button(L10n.t("log.menu.restoreFile", "把此文件恢复到选中提交的版本")) {
                     pendingRestore = (change.path, hash)
                 }
             }
-            Button("复制路径") {
+            Button(L10n.t("workbench.copyPath", "拷贝路径")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(change.path, forType: .string)
             }
@@ -1067,7 +1089,7 @@ struct LogView: View {
         .help(file.displayPath)
         .contextMenu {
             if let range = session.comparisonRange {
-                Button("把此文件恢复到较早提交（\(String(range.older.prefix(8)))）的版本") {
+                Button(L10n.t("log.menu.restoreFromOlder", "把此文件恢复到较早提交（%@）的版本", [String(range.older.prefix(8))])) {
                     pendingRestore = (file.displayPath, range.older)
                 }
             }
@@ -1204,10 +1226,10 @@ private struct CommitRow: View {
 enum DateFormat {
     static func relative(_ date: Date) -> String {
         let interval = Date().timeIntervalSince(date)
-        if interval < 60 { return "刚刚" }
-        if interval < 3600 { return "\(Int(interval / 60)) 分钟前" }
-        if interval < 86_400 { return "\(Int(interval / 3600)) 小时前" }
-        if interval < 86_400 * 30 { return "\(Int(interval / 86_400)) 天前" }
+        if interval < 60 { return L10n.t("time.justNow", "刚刚") }
+        if interval < 3600 { return L10n.t("time.minutesAgo", "%d 分钟前", [Int(interval / 60)]) }
+        if interval < 86_400 { return L10n.t("time.hoursAgo", "%d 小时前", [Int(interval / 3600)]) }
+        if interval < 86_400 * 30 { return L10n.t("time.daysAgo", "%d 天前", [Int(interval / 86_400)]) }
         return absolute(date)
     }
 

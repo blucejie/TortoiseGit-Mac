@@ -206,6 +206,13 @@ final class RepoSession: ObservableObject {
                 }
                 guard !Task.isCancelled else { return }
                 preview = diff
+                // 二进制文件按同一对版本逐字节比较
+                if entry.kind == .untracked {
+                    mergeState.binaryContext = .untracked
+                } else {
+                    mergeState.binaryContext = .diffMode(entry.hasIndexChange && !entry.hasWorktreeChange
+                        ? .indexVsHead : .worktreeVsHead)
+                }
                 mergeState.bindAndKeep(diff)
                 lastGitArguments = mergeState.options.gitArguments
             } catch {

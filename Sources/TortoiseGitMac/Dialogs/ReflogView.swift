@@ -22,6 +22,8 @@ final class ReflogSession: ObservableObject {
     init(root: URL, repository: GitRepository) {
         self.root = root
         self.repository = repository
+        // 二进制文件要另外读两侧原始内容（见 `DiffMergeState.reloadBinary`）
+        mergeState.binaryRepository = repository
     }
 
     var filtered: [ReflogEntry] {
@@ -56,6 +58,7 @@ final class ReflogSession: ObservableObject {
                                                        options: self.mergeState.options,
                                                        contextLines: GitRepository.fullContextLines)
             self.detail = diff ?? .empty
+            self.mergeState.binaryContext = .diffMode(.commit(entry.hash))
             self.mergeState.bindAndKeep(diff ?? .empty)
             self.detailLoading = false
         }
@@ -69,6 +72,7 @@ final class ReflogSession: ObservableObject {
             let diff = try? await repository.diff(mode: .commit(entry.hash), options: options,
                                                   contextLines: GitRepository.fullContextLines)
             detail = diff ?? .empty
+            mergeState.binaryContext = .diffMode(.commit(entry.hash))
             mergeState.bindAndKeep(diff ?? .empty)
             detailLoading = false
         }

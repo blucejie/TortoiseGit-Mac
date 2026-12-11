@@ -17,9 +17,9 @@ enum AppPreferences {
 
         var title: String {
             switch self {
-            case .system: return "跟随系统"
-            case .light: return "浅色"
-            case .dark: return "深色"
+            case .system: return L10n.t("settings.appearance.system", "跟随系统")
+            case .light: return L10n.t("settings.appearance.light", "浅色")
+            case .dark: return L10n.t("settings.appearance.dark", "深色")
             }
         }
 
@@ -48,6 +48,39 @@ enum AppPreferences {
     /// 把偏好落到 NSApp 上。`NSAppearance` 会沿视图层级下发，SwiftUI 与 AppKit 控件都跟着变。
     static func applyAppearance() {
         NSApp?.appearance = appearance.nsAppearance
+    }
+
+    // MARK: - 界面语言
+
+    /// 存的是 .lproj 目录名对应的语言码（zh-Hans / en），system = 跟随系统。
+    /// 取词由 L10n 自己按这个值选语言包，切换立即生效，不依赖 AppleLanguages 重启。
+    enum Language: String, CaseIterable, Identifiable {
+        case system, zhHans = "zh-Hans", en
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .system: return L10n.t("settings.language.system", "跟随系统")
+            case .zhHans: return "简体中文"
+            case .en: return "English"
+            }
+        }
+    }
+
+    private static let languageKey = "tgit.language"
+
+    static var language: Language {
+        get {
+            let raw = UserDefaults.standard.string(forKey: languageKey) ?? Language.system.rawValue
+            return Language(rawValue: raw) ?? .system
+        }
+        set {
+            let old = language
+            guard newValue != old else { return }
+            UserDefaults.standard.set(newValue.rawValue, forKey: languageKey)
+            L10n.refresh()
+        }
     }
 
     // MARK: - 扫描节流

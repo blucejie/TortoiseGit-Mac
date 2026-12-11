@@ -21,6 +21,9 @@ struct DiffMergeView: View {
             EmptyStateView(text: emptyText,
                            systemImage: "equal.circle",
                            detail: isLoading ? "读取中…" : nil)
+        } else if state.currentFileIsBinary {
+            // 二进制文件没有逐行差异：换成按偏移逐字节对照的视图
+            BinaryDiffView(state: state)
         } else {
             content
         }

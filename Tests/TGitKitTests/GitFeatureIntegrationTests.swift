@@ -48,6 +48,96 @@ final class GitFeatureIntegrationTests: XCTestCase {
         XCTAssertEqual(result.exitCode, 0, "提交失败：\(result.stderr)")
     }
 
+    // MARK: - 二进制差异
+
+    private func writeBytes(_ bytes: [UInt8], to name: String) throws {
+        try Data(bytes).write(to: root.appendingPathComponent(name))
+    }
+
+    func testBinaryDiffReadsBothSidesFromGit() async throws {
+        // 含 NUL：git 据此把文件判为二进制，不做逐行差异
+        let original = Array(repeating: UInt8(0), count: 64) + [UInt8(0x41), 0x42, 0]
+        try writeBytes(original, to: "logo.bin")
+        try writeBytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0], to: "pixel.png")
+        try await commitAll("加入二进制文件")
+
+        // 工作区改掉一个字节；暂存区先放另一份内容，用来区分「工作区」与「暂存区」两侧
+        var modified = original
+        modified[10] = 0x99
+        try writeBytes(modified, to: "logo.bin")
+        try writeBytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 1], to: "pixel.png")
+        _ = try await executor.run(["add", "--", "pixel.png"], in: root)
+
+        // 工作区 vs HEAD
+        let worktreeDiff = try await repository.diff(mode: .worktreeVsHead, path: "logo.bin")
+        XCTAssertEqual(worktreeDiff.files.count, 1)
+        XCTAssertTrue(worktreeDiff.files[0].isBinary, "含 NUL 的文件应被 git 判为二进制")
+        let model = try await repository.loadBinaryDiff(for: worktreeDiff.files[0],
+                                                        context: .diffMode(.worktreeVsHead))
+        XCTAssertEqual(model.leftBytes, original)
+        XCTAssertEqual(model.rightBytes, modified)
+        XCTAssertEqual(model.blocks.count, 1)
+        XCTAssertEqual(model.blocks[0].left, 10..<11)
+        XCTAssertEqual(model.blocks[0].right, 10..<11)
+
+        // 暂存区 vs HEAD：右侧必须是暂存区里的内容，而不是工作区里还没 add 的版本
+        let stagedDiff = try await repository.diff(mode: .indexVsHead, path: "logo.bin")
+        XCTAssertTrue(stagedDiff.files.isEmpty, "logo.bin 没有暂存改动")
+        let staged = try await repository.loadBinaryDiff(for: stagedDiff.files.first ?? worktreeDiff.files[0],
+                                                         context: .diffMode(.indexVsHead))
+        XCTAssertEqual(staged.leftBytes, original)
+        XCTAssertEqual(staged.rightBytes, original, "暂存区里的 logo.bin 与 HEAD 相同")
+
+        // 提交里的文件 vs 其父提交
+        try writeBytes(modified, to: "logo.bin")
+        try writeBytes([0x50, 0x4B, 0x03, 0x04, 0, 0], to: "bundle.zip")
+        try await commitAll("修改二进制文件")
+        let head = try await executor.run(["rev-parse", "HEAD"], in: root).stdoutText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let commitDiff = try await repository.diff(mode: .commit(head), path: "pixel.png")
+        XCTAssertEqual(commitDiff.files.count, 1)
+        let committed = try await repository.loadBinaryDiff(for: commitDiff.files[0],
+                                                            context: .diffMode(.commit(head)))
+        XCTAssertEqual(committed.leftBytes?.count, 10)
+        XCTAssertEqual(committed.rightBytes?.last, 1)
+        XCTAssertEqual(committed.leftInfo?.label, "图像（PNG）")
+
+        // 新增的二进制文件：旧版本不存在
+        let addedDiff = try await repository.diff(mode: .commit(head), path: "bundle.zip")
+        let added = try await repository.loadBinaryDiff(for: addedDiff.files[0],
+                                                        context: .diffMode(.commit(head)))
+        XCTAssertNil(added.leftBytes)
+        XCTAssertEqual(added.rightBytes?.count, 6)
+        XCTAssertEqual(added.addedByteCount, 6)
+    }
+
+    func testBinarySourcesFollowTheComparisonMode() {
+        let modified = FileDiff(oldPath: "a.bin", newPath: "a.bin", isBinary: true, isNew: false, isDeleted: false,
+                                hunks: [], headerLines: [])
+        let (left, right) = GitRepository.binarySources(for: modified, context: .diffMode(.worktreeVsHead))
+        XCTAssertEqual(left, .revision("HEAD", path: "a.bin"))
+        XCTAssertEqual(right, .worktree("a.bin"))
+
+        let (indexLeft, indexRight) = GitRepository.binarySources(for: modified, context: .diffMode(.indexVsHead))
+        XCTAssertEqual(indexLeft, .revision("HEAD", path: "a.bin"))
+        XCTAssertEqual(indexRight, .index("a.bin"))
+
+        // 重命名：旧侧按旧路径取，新侧按新路径取
+        let renamed = FileDiff(oldPath: "old.bin", newPath: "new.bin", isBinary: true, isNew: false, isDeleted: false,
+                               hunks: [], headerLines: [])
+        let (renameLeft, renameRight) = GitRepository.binarySources(for: renamed, context: .diffMode(.range("v1", "v2")))
+        XCTAssertEqual(renameLeft, .revision("v1", path: "old.bin"))
+        XCTAssertEqual(renameRight, .revision("v2", path: "new.bin"))
+
+        // 新增 / 删除：缺内容的那一侧不去读
+        let added = FileDiff(oldPath: "", newPath: "new.bin", isBinary: true, isNew: true, isDeleted: false,
+                             hunks: [], headerLines: [])
+        XCTAssertEqual(GitRepository.binarySources(for: added, context: .diffMode(.commit("abc"))).left, .none)
+        let deleted = FileDiff(oldPath: "gone.bin", newPath: "", isBinary: true, isNew: false, isDeleted: true,
+                               hunks: [], headerLines: [])
+        XCTAssertEqual(GitRepository.binarySources(for: deleted, context: .diffMode(.commit("abc"))).right, .none)
+    }
+
     // MARK: - Blame
 
     func testBlameReportsAuthorsPerLine() async throws {

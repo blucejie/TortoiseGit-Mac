@@ -81,6 +81,19 @@ enum DiffPreferences {
         UserDefaults.standard.set(value, forKey: backupKey)
     }
 
+    // MARK: - 二进制差异
+
+    /// 二进制差异视图默认只铺出差异附近的字节（大文件里逐字节翻页没有意义）。
+    static let binaryChangesOnlyKey = "diff.binaryChangesOnly"
+
+    static func loadBinaryChangesOnly() -> Bool {
+        UserDefaults.standard.object(forKey: binaryChangesOnlyKey) as? Bool ?? true
+    }
+
+    static func saveBinaryChangesOnly(_ value: Bool) {
+        UserDefaults.standard.set(value, forKey: binaryChangesOnlyKey)
+    }
+
     /// 写入字体设置并立刻应用到全局度量，再广播出去。
     static func saveTypography(fontSize: CGFloat, tabWidth: Int) {
         UserDefaults.standard.set(Double(fontSize), forKey: fontSizeKey)

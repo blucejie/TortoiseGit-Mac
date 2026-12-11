@@ -426,7 +426,8 @@ final class DialogRouter {
                             autosave: Bool = true,
                             closeGuard: (() -> Bool)? = nil,
                             terminationGuard: (() -> Bool)? = nil) -> NSWindow {
-        let hosting = NSHostingView(rootView: content)
+        // 语言感知包装：设置里切语言时，已打开的对话框立即换文案
+        let hosting = NSHostingView(rootView: LanguageAware { content })
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

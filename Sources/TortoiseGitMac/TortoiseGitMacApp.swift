@@ -8,33 +8,39 @@ struct TortoiseGitMacApp: App {
 
     var body: some Scene {
         WindowGroup("TortoiseGit Mac") {
-            ContentView()
-                .onOpenURL { url in
-                    AppModel.shared.handle(url: url)
-                }
+            LanguageAware {
+                ContentView()
+                    .onOpenURL { url in
+                        AppModel.shared.handle(url: url)
+                    }
+            }
         }
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("TortoiseGit") {
-                Button("打开主窗口") { AppModel.shared.showDashboard() }
+                Button(L10n.t("menu.openMain", "打开主窗口")) { AppModel.shared.showDashboard() }
                     .keyboardShortcut("0", modifiers: .command)
-                Button("设置…") { AppModel.shared.handle(url: settingsURL()) }
+                Button(L10n.t("common.settings", "设置…")) { AppModel.shared.handle(url: settingsURL()) }
                     .keyboardShortcut(",", modifiers: .command)
-                Button("打开扩展管理界面") { AppModel.shared.openExtensionManagement() }
+                Button(L10n.t("menu.extensionManagement", "打开扩展管理界面")) { AppModel.shared.openExtensionManagement() }
                 Divider()
-                Button("刷新全部仓库") { AppModel.shared.refresh() }
+                Button(L10n.t("menu.refreshAll", "刷新全部仓库")) { AppModel.shared.refresh() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
-                Button("自检") { AppModel.shared.runSelfCheck() }
+                Button(L10n.t("menu.selfCheck", "自检")) { AppModel.shared.runSelfCheck() }
             }
         }
 
         // 菜单栏常驻入口：这是一个没有主窗口也常驻的进程，
         // 用户不该为了看一眼"哪个仓库脏了"去点 Dock 图标。
         MenuBarExtra {
-            MenuBarPanel()
+            LanguageAware {
+                MenuBarPanel()
+            }
         } label: {
-            MenuBarLabel()
+            LanguageAware {
+                MenuBarLabel()
+            }
         }
         .menuBarExtraStyle(.window)
     }

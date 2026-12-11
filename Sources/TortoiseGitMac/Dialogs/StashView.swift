@@ -23,6 +23,8 @@ final class StashSession: DialogSession {
     init(root: URL, repository: GitRepository) {
         self.root = root
         self.repository = repository
+        // 二进制文件要另外读两侧原始内容（见 `DiffMergeState.reloadBinary`）
+        mergeState.binaryRepository = repository
     }
 
     var selected: StashEntry? { stashes.first { $0.index == selectedIndex } }
@@ -49,6 +51,7 @@ final class StashSession: DialogSession {
                                                     options: mergeState.options,
                                                     contextLines: GitRepository.fullContextLines)) ?? .empty
         preview = diff
+        mergeState.binaryContext = .diffMode(.range("stash@{\(index)}^", "stash@{\(index)}"))
         mergeState.bindAndKeep(diff)
         lastGitArguments = mergeState.options.gitArguments
         detailLoading = false

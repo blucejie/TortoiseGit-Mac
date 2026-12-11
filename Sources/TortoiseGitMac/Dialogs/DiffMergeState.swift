@@ -22,6 +22,52 @@ final class DiffMergeState: ObservableObject {
             rebuildDisplayRows()
             measureContentWidths()
             rebuildFindMatches()
+            reloadBinary()
+        }
+    }
+
+    // MARK: - 二进制文件
+
+    /// 二进制文件两侧内容的取法。宿主在绑定 diff 之前按自己的比较模式设置；
+    /// 没有设置时二进制文件只显示标题，不逐字节比较。
+    var binaryContext: BinaryDiffContext?
+    weak var binaryRepository: GitRepository?
+    /// 当前文件的逐字节比较结果（不是二进制文件、或还没读完时为 nil）
+    @Published private(set) var binaryDiff: BinaryDiffModel?
+    @Published private(set) var isBinaryLoading = false
+    /// 读取失败的原因
+    @Published private(set) var binaryErrorText: String?
+    /// 每次重新读取加一，过期的读取结果据此丢弃
+    private var binaryToken = 0
+
+    /// 当前选中的文件是二进制文件（没有逐行差异可显示）
+    var currentFileIsBinary: Bool { currentFile?.file.isBinary == true }
+
+    /// 重新读取当前二进制文件的两侧内容。切换文件、重新绑定 diff 时都会走到这里。
+    func reloadBinary() {
+        binaryToken += 1
+        let token = binaryToken
+        binaryDiff = nil
+        binaryErrorText = nil
+        guard currentFileIsBinary,
+              let context = binaryContext,
+              let repository = binaryRepository,
+              let file = currentFile?.file else {
+            isBinaryLoading = false
+            return
+        }
+        isBinaryLoading = true
+        Task { [weak self] in
+            do {
+                let model = try await repository.loadBinaryDiff(for: file, context: context)
+                guard let self, self.binaryToken == token else { return }
+                self.binaryDiff = model
+                self.isBinaryLoading = false
+            } catch {
+                guard let self, self.binaryToken == token else { return }
+                self.binaryErrorText = String(describing: error)
+                self.isBinaryLoading = false
+            }
         }
     }
 
@@ -116,6 +162,7 @@ final class DiffMergeState: ObservableObject {
         expandedCollapses.removeAll()
         rebuildDisplayRows()
         measureContentWidths()
+        reloadBinary()
     }
 
     /// 只重算词级高亮（ignoreCase 只影响 token 比较，不需要重跑 git）

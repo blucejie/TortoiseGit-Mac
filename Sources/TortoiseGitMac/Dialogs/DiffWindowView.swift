@@ -105,15 +105,23 @@ struct DiffWindowView: View {
             Divider()
 
             HStack {
-                if !session.diff.files.isEmpty {
-                    Text("+\(session.diff.totalAdded)  −\(session.diff.totalDeleted)  ·  \(session.diff.files.count) 个文件")
+                if mergeState.currentFileIsBinary {
+                    // 二进制文件没有行数增减与「第几块」，底部改报字节数与差异数
+                    Text((mergeState.binaryDiff?.shortSummary ?? "二进制")
+                         + (session.diff.files.count > 1 ? "  ·  \(session.diff.files.count) 个文件" : ""))
                         .font(TGType.font(10, design: .monospaced))
                         .foregroundStyle(.secondary)
-                }
-                if session.style == .merge && !mergeState.sideBySide.isEmpty {
-                    Text("差异 \(mergeState.positionText)")
-                        .font(TGType.font(10, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                } else {
+                    if !session.diff.files.isEmpty {
+                        Text("+\(session.diff.totalAdded)  −\(session.diff.totalDeleted)  ·  \(session.diff.files.count) 个文件")
+                            .font(TGType.font(10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    if session.style == .merge && !mergeState.sideBySide.isEmpty {
+                        Text("差异 \(mergeState.positionText)")
+                            .font(TGType.font(10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 if session.hasUnsavedChanges {
                     Text("● 未保存")

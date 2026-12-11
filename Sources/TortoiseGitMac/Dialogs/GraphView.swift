@@ -45,6 +45,8 @@ final class GraphSession: ObservableObject {
     init(root: URL, repository: GitRepository) {
         self.root = root
         self.repository = repository
+        // 二进制文件要另外读两侧原始内容（见 `DiffMergeState.reloadBinary`）
+        mergeState.binaryRepository = repository
     }
 
     var width: CGFloat {
@@ -163,6 +165,7 @@ final class GraphSession: ObservableObject {
             let (d, f) = await (diff, files)
             guard !Task.isCancelled else { return }
             self.detail = d ?? .empty
+            self.mergeState.binaryContext = .diffMode(.commit(commit.hash))
             self.mergeState.bindAndKeep(d ?? .empty)
             self.selectedFiles = f ?? []
             self.detailLoading = false
@@ -198,6 +201,7 @@ final class GraphSession: ObservableObject {
                                                   options: mergeState.options,
                                                   contextLines: GitRepository.fullContextLines)
             detail = diff ?? .empty
+            mergeState.binaryContext = .diffMode(.commit(commit.hash))
             mergeState.bindAndKeep(diff ?? .empty)
             detailLoading = false
         }
@@ -209,6 +213,7 @@ final class GraphSession: ObservableObject {
                                               options: mergeState.options,
                                               contextLines: GitRepository.fullContextLines)
         compareDiff = diff ?? .empty
+        mergeState.binaryContext = .diffMode(.range(range.older, range.newer))
         mergeState.bindAndKeep(compareDiff)
         detailLoading = false
     }
@@ -226,6 +231,7 @@ final class GraphSession: ObservableObject {
                 let diff = try? await repository.diff(mode: .commit(commit.hash), options: options,
                                                       contextLines: GitRepository.fullContextLines)
                 detail = diff ?? .empty
+                mergeState.binaryContext = .diffMode(.commit(commit.hash))
                 mergeState.bindAndKeep(diff ?? .empty)
                 detailLoading = false
             }

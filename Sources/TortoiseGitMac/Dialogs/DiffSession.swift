@@ -104,6 +104,8 @@ final class DiffSession: ObservableObject {
         self.relativePaths = relativePaths
         self.style = style
         self.target = target
+        // 二进制文件要另外读两侧原始内容（见 `DiffMergeState.reloadBinary`）
+        mergeState.binaryRepository = repository
     }
 
     var title: String {
@@ -245,6 +247,7 @@ final class DiffSession: ObservableObject {
         case .fileVsFile(let first, let second):
             let a = root.appendingPathComponent(first)
             let b = root.appendingPathComponent(second)
+            mergeState.binaryContext = .filePair(a, b)
             let diff = try await repository.diffBetweenFiles(a, b,
                                                              options: mergeState.options,
                                                              contextLines: contextLines)
@@ -308,7 +311,9 @@ final class DiffSession: ObservableObject {
     }
 
     var canEditCurrentFile: Bool {
+        // 二进制文件没有「行」，不能行编辑（它有自己的逐字节对照视图）
         allowsWorktreeEditing && currentPath != nil && style == .merge
+            && !mergeState.currentFileIsBinary
     }
 
     var hasUnsavedChanges: Bool {
@@ -716,6 +721,7 @@ final class DiffSession: ObservableObject {
     private func remember(mode: GitRepository.DiffMode, path: String?) {
         lastDiffMode = mode
         lastDiffPath = path
+        mergeState.binaryContext = .diffMode(mode)
     }
 
     /// 把当前文件（或整个提交）的改动导出成 .patch，不用再走「创建补丁」窗口
