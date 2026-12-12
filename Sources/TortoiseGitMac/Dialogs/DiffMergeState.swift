@@ -1,4 +1,5 @@
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// 双栏差异视图的共享导航/选项状态。
@@ -310,7 +311,7 @@ final class DiffMergeState: ObservableObject {
 
     var matchSummary: String {
         guard !findMatchRowIDs.isEmpty else {
-            return (highlightText?.isEmpty == false) ? "无结果" : ""
+            return (highlightText?.isEmpty == false) ? L10n.t("diff.merge.find.noResults", "无结果") : ""
         }
         return "\(min(findIndex + 1, findMatchRowIDs.count)) / \(findMatchRowIDs.count)"
     }
@@ -439,28 +440,33 @@ final class DiffMergeState: ObservableObject {
     func blockTitle(_ group: Int) -> String {
         let list = groups
         let index = list.firstIndex(of: group).map { $0 + 1 } ?? 0
-        guard let file = currentFile else { return "第 \(index) 块" }
+        guard let file = currentFile else {
+            return L10n.t("diff.merge.blockTitle.single", "第 %d 块", [index])
+        }
         var oldLines: [Int] = []
         var newLines: [Int] = []
         for row in file.rows where row.changeGroup == group {
             if let line = row.left?.line.oldLine { oldLines.append(line) }
             if let line = row.right?.line.newLine { newLines.append(line) }
         }
-        let old = Self.lineRangeText(oldLines, prefix: "旧")
-        let `new` = Self.lineRangeText(newLines, prefix: "新")
+        let old = Self.lineRangeText(oldLines, prefix: L10n.t("diff.merge.side.old", "旧"))
+        let `new` = Self.lineRangeText(newLines, prefix: L10n.t("diff.merge.side.new", "新"))
         let sides = [old, `new`].compactMap { $0 }.joined(separator: " → ")
-        return sides.isEmpty ? "第 \(index)/\(list.count) 块"
-                             : "第 \(index)/\(list.count) 块 · \(sides)"
+        return sides.isEmpty
+            ? L10n.t("diff.merge.blockTitle.range", "第 %d/%d 块", [index, list.count])
+            : L10n.t("diff.merge.blockTitle.detail", "第 %d/%d 块 · %@", [index, list.count, sides])
     }
 
     private static func lineRangeText(_ lines: [Int], prefix: String) -> String? {
         guard let low = lines.min(), let high = lines.max() else { return nil }
-        return low == high ? "\(prefix) \(low) 行" : "\(prefix) \(low)–\(high) 行"
+        return low == high
+            ? L10n.t("diff.merge.lineRange.single", "%@ %d 行", [prefix, low])
+            : L10n.t("diff.merge.lineRange.multi", "%@ %d–%d 行", [prefix, low, high])
     }
 
     var positionText: String {
         let list = groups
-        guard !list.isEmpty else { return "无差异" }
+        guard !list.isEmpty else { return L10n.t("diff.view.noChanges", "无差异") }
         if let current = currentGroup, let index = list.firstIndex(of: current) {
             return "\(index + 1) / \(list.count)"
         }

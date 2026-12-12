@@ -1,4 +1,5 @@
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// 同步窗口。对标 TortoiseGit 的 Sync 对话框：拉取 / 拉取并合并 / 推送，带命令输出区。
@@ -48,35 +49,35 @@ final class SyncSession: ObservableObject {
     // MARK: - 远程管理
 
     func addRemote(name: String, url: String) async {
-        await perform("添加远程 \(name)") { try await self.repository.addRemote(name: name, url: url) }
+        await perform(L10n.t("sync.remote.add", "添加远程 %@", [name])) { try await self.repository.addRemote(name: name, url: url) }
     }
 
     func editRemoteURL(_ remote: RemoteInfo, url: String) async {
-        await perform("修改 \(remote.name) 的 URL") { try await self.repository.setRemoteURL(name: remote.name, url: url) }
+        await perform(L10n.t("sync.remote.editURL", "修改 %@ 的 URL", [remote.name])) { try await self.repository.setRemoteURL(name: remote.name, url: url) }
     }
 
     func renameRemote(_ remote: RemoteInfo, to newName: String) async {
-        await perform("重命名远程 \(remote.name) → \(newName)") {
+        await perform(L10n.t("sync.remote.rename", "重命名远程 %@ → %@", [remote.name, newName])) {
             try await self.repository.renameRemote(from: remote.name, to: newName)
         }
     }
 
     func removeRemote(_ remote: RemoteInfo) async {
-        await perform("删除远程 \(remote.name)") { try await self.repository.removeRemote(name: remote.name) }
+        await perform(L10n.t("sync.remote.remove", "删除远程 %@", [remote.name])) { try await self.repository.removeRemote(name: remote.name) }
     }
 
     func pruneRemote(_ remote: RemoteInfo) async {
-        await perform("清理 \(remote.name) 的过期分支引用") {
+        await perform(L10n.t("sync.remote.prune", "清理 %@ 的过期分支引用", [remote.name])) {
             try await self.repository.pruneRemote(name: remote.name)
         }
     }
 
     func fetch() async {
-        await perform("拉取远程引用（fetch）") { try await self.repository.fetch() }
+        await perform(L10n.t("sync.action.fetch", "拉取远程引用（fetch）")) { try await self.repository.fetch() }
     }
 
     func pull() async {
-        await perform("拉取并合并（pull --ff-only）") { try await self.repository.pull(ffOnly: true) }
+        await perform(L10n.t("sync.action.pull", "拉取并合并（pull --ff-only）")) { try await self.repository.pull(ffOnly: true) }
     }
 
     func push() async {
@@ -88,7 +89,7 @@ final class SyncSession: ObservableObject {
         pushOptions = options
         // 体检结论要带进诊断：同样是 non-fast-forward，「无共同祖先」和「只是落后」的处置相反。
         let checked = preflight
-        await perform("推送（\(options.displayCommand)）",
+        await perform(L10n.t("sync.action.push", "推送（%@）", [options.displayCommand]),
                       hint: { Self.diagnosis(for: $0, preflight: checked) }) {
             try await self.repository.push(options: options)
         }
@@ -135,12 +136,12 @@ final class SyncSession: ObservableObject {
     /// 连上历史之后再普通推送。合并出冲突就停下，留给冲突解决窗口。
     func mergeRemoteHistoryThenPush() async {
         guard let preflight else { return }
-        await perform("合并远端无关历史（\(preflight.remoteRef)）",
+        await perform(L10n.t("sync.action.mergeUnrelated", "合并远端无关历史（%@）", [preflight.remoteRef]),
                       hint: { Self.diagnosis(for: $0) }) {
             try await self.repository.mergeUnrelatedHistories(preflight.remoteRef)
         }
         guard lastResult?.ok == true else {
-            log("提示：合并没完成（可能有冲突），先解决冲突再推送。", error: false, hint: true)
+            log(L10n.t("sync.log.mergeIncomplete", "提示：合并没完成（可能有冲突），先解决冲突再推送。"), error: false, hint: true)
             await refreshPreflight()
             return
         }
@@ -186,13 +187,13 @@ final class SyncSession: ObservableObject {
                 log("  \(line)", error: false)
             }
             let ok = result.exitCode == 0
-            log(ok ? "✔ 完成（\(Int(result.duration * 1000))ms）"
-                   : "✘ 退出码 \(result.exitCode)",
+            log(ok ? L10n.t("sync.log.done", "✔ 完成（%dms）", [Int(result.duration * 1000)])
+                   : L10n.t("sync.log.exitCode", "✘ 退出码 %d", [result.exitCode]),
                 error: !ok)
             if !ok, let hint, let advice = hint(result.stderr) {
-                log("提示：\(advice)", error: false, hint: true)
+                log(L10n.t("sync.log.hint", "提示：%@", [advice]), error: false, hint: true)
             }
-            lastResult = (ok, ok ? "操作完成" : result.stderr)
+            lastResult = (ok, ok ? L10n.t("sync.result.done", "操作完成") : result.stderr)
             busy = .none
             LongTaskNotifier.shared.finish(label: label, ok: ok,
                                            detail: ok ? nil : result.stderr,
@@ -280,20 +281,23 @@ struct SyncView: View {
                             .foregroundStyle(.tertiary)
                         chip(upstream, color: Palette.renamedText)
                     } else {
-                        chip("未设置上游", color: .secondary)
+                        chip(L10n.t("sync.header.noUpstream", "未设置上游"), color: .secondary)
                     }
                 }
 
                 if let snapshot = session.snapshot {
                     HStack(spacing: 10) {
-                        Label("领先 \(snapshot.ahead)", systemImage: "arrow.up")
+                        Label(L10n.t("sync.header.ahead", "领先 %d", [snapshot.ahead]),
+                              systemImage: "arrow.up")
                             .foregroundStyle(snapshot.ahead > 0
                                              ? Palette.deletedText : .secondary)
-                        Label("落后 \(snapshot.behind)", systemImage: "arrow.down")
+                        Label(L10n.t("sync.header.behind", "落后 %d", [snapshot.behind]),
+                              systemImage: "arrow.down")
                             .foregroundStyle(snapshot.behind > 0
                                              ? Palette.addedText : .secondary)
                         if !snapshot.entries.filter({ $0.kind != .ignored }).isEmpty {
-                            Label("\(snapshot.entries.filter { $0.kind != .ignored }.count) 个未提交变更",
+                            Label(L10n.t("sync.header.uncommitted", "%d 个未提交变更",
+                                         [snapshot.entries.filter { $0.kind != .ignored }.count]),
                                   systemImage: "pencil")
                                 .foregroundStyle(Palette.modifiedText)
                         }
@@ -334,7 +338,7 @@ struct SyncView: View {
     private var remotesSection: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("远程")
+                Text(L10n.t("sync.remotes.title", "远程"))
                     .font(TGType.font(10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 if !session.remotes.isEmpty {
@@ -361,12 +365,12 @@ struct SyncView: View {
 
             if showAddForm {
                 HStack(spacing: 8) {
-                    TextField("名字（如 origin）", text: $newRemoteName)
+                    TextField(L10n.t("sync.remote.addName", "名字（如 origin）"), text: $newRemoteName)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 140)
-                    TextField("URL（https / ssh / 本地路径）", text: $newRemoteURL)
+                    TextField(L10n.t("sync.remote.addURL", "URL（https / ssh / 本地路径）"), text: $newRemoteURL)
                         .textFieldStyle(.roundedBorder)
-                    Button("确定") {
+                    Button(L10n.t("common.ok", "确定")) {
                         Task {
                             await session.addRemote(name: newRemoteName, url: newRemoteURL)
                             showAddForm = false
@@ -375,7 +379,7 @@ struct SyncView: View {
                     .disabled(newRemoteName.trimmingCharacters(in: .whitespaces).isEmpty
                               || newRemoteURL.trimmingCharacters(in: .whitespaces).isEmpty
                               || session.busy.isRunning)
-                    Button("取消") { showAddForm = false }
+                    Button(L10n.t("common.cancel", "取消")) { showAddForm = false }
                         .keyboardShortcut(.cancelAction)
                 }
                 .padding(.horizontal, 14)
@@ -392,16 +396,19 @@ struct SyncView: View {
         .sheet(item: $renameTarget) { remote in
             renameSheet(remote)
         }
-        .alert("删除远程 \(removeTarget?.name ?? "")？", isPresented: Binding(
+        .alert(L10n.t("sync.remote.removeConfirm", "删除远程 %@？", [removeTarget?.name ?? ""]),
+               isPresented: Binding(
             get: { removeTarget != nil },
             set: { if !$0 { removeTarget = nil } }
         ), presenting: removeTarget) { target in
-            Button("删除", role: .destructive) {
+            Button(L10n.t("verb.delete", "删除"), role: .destructive) {
                 Task { await session.removeRemote(target) }
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) {}
         } message: { target in
-            Text("只删除本地的远程配置（\(target.fetchURL)），远程仓库本身不受影响；它关联的远程跟踪分支会一并移除。")
+            Text(L10n.t("sync.remote.removeConfirmMessage",
+                        "只删除本地的远程配置（%@），远程仓库本身不受影响；它关联的远程跟踪分支会一并移除。",
+                        [target.fetchURL]))
         }
     }
 
@@ -432,11 +439,11 @@ struct SyncView: View {
     }
 
     private var addRemoteLabel: some View {
-        Label("添加远程…", systemImage: "plus")
+        Label(L10n.t("sync.remote.addButton", "添加远程…"), systemImage: "plus")
     }
 
     private var addRemoteHelp: String {
-        "把这个仓库要同步的远程地址（https / ssh / 本地路径）登记进来"
+        L10n.t("sync.remote.addHelp", "把这个仓库要同步的远程地址（https / ssh / 本地路径）登记进来")
     }
 
     /// 没有远程时的空状态：原来只在标题行右侧挂一句灰字，新用户看不出这里能操作。
@@ -446,9 +453,10 @@ struct SyncView: View {
                 .font(TGType.font(20, weight: .light))
                 .foregroundStyle(.tertiary)
                 .padding(.bottom, 1)
-            Text("还没有配置远程仓库")
+            Text(L10n.t("sync.remotes.empty.title", "还没有配置远程仓库"))
                 .font(TGType.font(11.5, weight: .medium))
-            Text("同步、拉取、推送都要先有一个远程地址；凭据（Token / SSH 密钥）在加完之后单独设置")
+            Text(L10n.t("sync.remotes.empty.detail",
+                        "同步、拉取、推送都要先有一个远程地址；凭据（Token / SSH 密钥）在加完之后单独设置"))
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -475,7 +483,7 @@ struct SyncView: View {
                 .truncationMode(.middle)
                 .textSelection(.enabled)
             if remote.fetchURL != remote.pushURL {
-                Text("push 与 fetch 不同")
+                Text(L10n.t("sync.remote.splitURL", "push 与 fetch 不同"))
                     .font(TGType.font(9))
                     .foregroundStyle(.orange)
             }
@@ -484,55 +492,55 @@ struct SyncView: View {
             Button {
                 authSession = session.authSession(for: remote)
             } label: {
-                Label("认证", systemImage: "key")
+                Label(L10n.t("sync.remote.auth", "认证"), systemImage: "key")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .help("查看 / 设置这个远程的凭据：HTTPS 存 Token 到钥匙串，SSH 检查 ~/.ssh")
+            .help(L10n.t("sync.remote.authHelp", "查看 / 设置这个远程的凭据：HTTPS 存 Token 到钥匙串，SSH 检查 ~/.ssh"))
             Button {
                 Task { await session.pruneRemote(remote) }
             } label: {
-                Text("拉取引用")
+                Text(L10n.t("sync.remote.fetchRefs", "拉取引用"))
             }
             .buttonStyle(.borderless)
             .font(TGType.font(10))
             .disabled(session.busy.isRunning)
-            .help("只从该远程取引用并清理已删除的分支")
+            .help(L10n.t("sync.remote.fetchRefsHelp", "只从该远程取引用并清理已删除的分支"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
         .contextMenu {
-            Button("认证设置…") {
+            Button(L10n.t("sync.remote.authSettings", "认证设置…")) {
                 authSession = session.authSession(for: remote)
             }
-            Button("编辑 URL…") {
+            Button(L10n.t("sync.remote.editURLMenu", "编辑 URL…")) {
                 editTarget = remote
                 editURL = remote.fetchURL
             }
-            Button("重命名…") {
+            Button(L10n.t("sync.remote.renameMenu", "重命名…")) {
                 renameTarget = remote
                 renameText = remote.name
             }
-            Button("清理过期分支引用") {
+            Button(L10n.t("sync.remote.pruneMenu", "清理过期分支引用")) {
                 Task { await session.pruneRemote(remote) }
             }
             Divider()
-            Button("删除远程…", role: .destructive) { removeTarget = remote }
+            Button(L10n.t("sync.remote.removeMenu", "删除远程…"), role: .destructive) { removeTarget = remote }
         }
     }
 
     @ViewBuilder
     private func remoteEditSheet(_ remote: RemoteInfo) -> some View {
         VStack(spacing: 12) {
-            Text("修改 \(remote.name) 的 URL")
+            Text(L10n.t("sync.remote.editURL", "修改 %@ 的 URL", [remote.name]))
                 .font(TGType.font(12, weight: .semibold))
             TextField("URL", text: $editURL)
                 .textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
-                Button("取消") { editTarget = nil }
+                Button(L10n.t("common.cancel", "取消")) { editTarget = nil }
                     .keyboardShortcut(.cancelAction)
-                Button("保存") {
+                Button(L10n.t("common.save", "保存")) {
                     Task {
                         await session.editRemoteURL(remote, url: editURL)
                         editTarget = nil
@@ -547,15 +555,15 @@ struct SyncView: View {
     @ViewBuilder
     private func renameSheet(_ remote: RemoteInfo) -> some View {
         VStack(spacing: 12) {
-            Text("重命名远程 \(remote.name)")
+            Text(L10n.t("sync.remote.renameTitle", "重命名远程 %@", [remote.name]))
                 .font(TGType.font(12, weight: .semibold))
-            TextField("新名字", text: $renameText)
+            TextField(L10n.t("sync.remote.renamePlaceholder", "新名字"), text: $renameText)
                 .textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
-                Button("取消") { renameTarget = nil }
+                Button(L10n.t("common.cancel", "取消")) { renameTarget = nil }
                     .keyboardShortcut(.cancelAction)
-                Button("保存") {
+                Button(L10n.t("common.save", "保存")) {
                     Task {
                         await session.renameRemote(remote, to: renameText)
                         renameTarget = nil
@@ -572,18 +580,18 @@ struct SyncView: View {
             Button {
                 Task { await session.fetch() }
             } label: {
-                Label("拉取引用", systemImage: "arrow.down.circle")
+                Label(L10n.t("sync.remote.fetchRefs", "拉取引用"), systemImage: "arrow.down.circle")
             }
             .disabled(session.busy.isRunning)
-            .help("只更新远程跟踪分支，不改动工作区")
+            .help(L10n.t("sync.action.fetchHelp", "只更新远程跟踪分支，不改动工作区"))
 
             Button {
                 Task { await session.pull() }
             } label: {
-                Label("拉取并合并", systemImage: "arrow.down.to.line")
+                Label(L10n.t("sync.action.pullButton", "拉取并合并"), systemImage: "arrow.down.to.line")
             }
             .disabled(session.busy.isRunning)
-            .help("git pull --ff-only，只允许快进合并")
+            .help(L10n.t("sync.action.pullHelp", "git pull --ff-only，只允许快进合并"))
 
             Button {
                 Task {
@@ -591,10 +599,10 @@ struct SyncView: View {
                     showPushSheet = true
                 }
             } label: {
-                Label("推送…", systemImage: "arrow.up.circle")
+                Label(L10n.t("sync.action.pushButton", "推送…"), systemImage: "arrow.up.circle")
             }
             .disabled(session.busy.isRunning)
-            .help("选择远程 / 分支 / 上游后再推，等价于 git push 的参数设置")
+            .help(L10n.t("sync.action.pushHelp", "选择远程 / 分支 / 上游后再推，等价于 git push 的参数设置"))
 
             if session.snapshot?.upstream == nil {
                 Button {
@@ -603,10 +611,10 @@ struct SyncView: View {
                         await session.push()
                     }
                 } label: {
-                    Label("推送并设置上游", systemImage: "link.badge.plus")
+                    Label(L10n.t("sync.action.pushSetUpstream", "推送并设置上游"), systemImage: "link.badge.plus")
                 }
                 .disabled(session.busy.isRunning)
-                .help("当前分支没有上游：直接推送并把远程同名分支设为上游")
+                .help(L10n.t("sync.action.pushSetUpstreamHelp", "当前分支没有上游：直接推送并把远程同名分支设为上游"))
             }
 
             Spacer()
@@ -614,12 +622,12 @@ struct SyncView: View {
             Button {
                 session.clearOutput()
             } label: {
-                Label("清空输出", systemImage: "trash")
+                Label(L10n.t("sync.output.clear", "清空输出"), systemImage: "trash")
             }
             .buttonStyle(.borderless)
             .disabled(session.output.isEmpty)
 
-            Button("关闭") { dismiss() }
+            Button(L10n.t("common.close", "关闭")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
         }
         .controlSize(.regular)
@@ -638,7 +646,7 @@ struct SyncView: View {
                     .font(TGType.font(16, weight: .light))
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("推送")
+                    Text(L10n.t("verb.push", "推送"))
                         .font(TGType.font(13, weight: .semibold))
                     Text(session.displayName)
                         .font(TGType.font(10))
@@ -646,14 +654,15 @@ struct SyncView: View {
                 }
                 Spacer()
                 if let upstream = session.snapshot?.upstream {
-                    Text("上游 \(upstream)")
+                    Text(L10n.t("sync.push.upstream", "上游 %@", [upstream]))
                         .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                 }
             }
 
             if session.snapshot?.upstream == nil {
-                Label("当前分支还没有上游，第一次推送要勾上「设置上游」，否则 git 会报 has no upstream branch。",
+                Label(L10n.t("sync.push.noUpstreamHint",
+                             "当前分支还没有上游，第一次推送要勾上「设置上游」，否则 git 会报 has no upstream branch。"),
                       systemImage: "exclamationmark.triangle")
                     .font(TGType.font(10))
                     .foregroundStyle(Palette.modifiedText)
@@ -664,9 +673,9 @@ struct SyncView: View {
 
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                 GridRow {
-                    fieldLabel("远程")
+                    fieldLabel(L10n.t("sync.push.remote", "远程"))
                     if session.remotes.isEmpty {
-                        Text("还没有远程仓库，先在同步窗口添加")
+                        Text(L10n.t("sync.push.noRemotes", "还没有远程仓库，先在同步窗口添加"))
                             .font(TGType.font(11))
                             .foregroundStyle(.tertiary)
                     } else {
@@ -679,7 +688,7 @@ struct SyncView: View {
                 }
 
                 GridRow {
-                    fieldLabel("本地分支")
+                    fieldLabel(L10n.t("sync.push.localBranch", "本地分支"))
                     Picker("", selection: sourceBinding) {
                         ForEach(session.localBranches, id: \.self) { Text($0).tag($0) }
                     }
@@ -688,19 +697,20 @@ struct SyncView: View {
                 }
 
                 GridRow {
-                    fieldLabel("远端分支")
-                    TextField("默认与本地同名", text: targetBinding)
+                    fieldLabel(L10n.t("sync.push.remoteBranch", "远端分支"))
+                    TextField(L10n.t("sync.push.targetPlaceholder", "默认与本地同名"), text: targetBinding)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 240)
                 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Toggle("设置上游（--set-upstream）", isOn: $session.pushOptions.setUpstream)
-                Toggle("强制推送（--force-with-lease，远端未变才覆盖）",
+                Toggle(L10n.t("sync.push.setUpstream", "设置上游（--set-upstream）"),
+                       isOn: $session.pushOptions.setUpstream)
+                Toggle(L10n.t("sync.push.force", "强制推送（--force-with-lease，远端未变才覆盖）"),
                        isOn: $session.pushOptions.forceWithLease)
                 HStack(spacing: 8) {
-                    Text("标签")
+                    Text(L10n.t("sync.push.tags", "标签"))
                         .font(TGType.font(11))
                     Picker("", selection: $session.pushOptions.tags) {
                         ForEach(PushOptions.Tags.allCases) { Text($0.label).tag($0) }
@@ -713,14 +723,15 @@ struct SyncView: View {
             .toggleStyle(.checkbox)
 
             if session.pushOptions.forceWithLease {
-                Label("强制推送会用本地历史覆盖远端同名分支，别人已推的提交会丢。",
+                Label(L10n.t("sync.push.forceWarning",
+                             "强制推送会用本地历史覆盖远端同名分支，别人已推的提交会丢。"),
                       systemImage: "exclamationmark.octagon")
                     .font(TGType.font(10))
                     .foregroundStyle(Palette.deletedText)
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("命令预览")
+                Text(L10n.t("sync.push.commandPreview", "命令预览"))
                     .font(TGType.font(10, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text(session.pushOptions.displayCommand)
@@ -734,25 +745,26 @@ struct SyncView: View {
 
             HStack(spacing: 8) {
                 if normalPushBlocked {
-                    Label("这次普通推送会被拒，见上方提示", systemImage: "hand.raised.fill")
+                    Label(L10n.t("sync.push.blocked", "这次普通推送会被拒，见上方提示"),
+                          systemImage: "hand.raised.fill")
                         .font(TGType.font(10))
                         .foregroundStyle(Palette.modifiedText)
                 }
                 Spacer()
-                Button("取消") { showPushSheet = false }
+                Button(L10n.t("common.cancel", "取消")) { showPushSheet = false }
                     .keyboardShortcut(.cancelAction)
                 if blockedByUnrelatedHistory {
                     // 明知会被拒还留着「推送」按钮，等于让用户吃一次必然的失败。
                     // 这里直接把主按钮换成唯一能成功的动作。
-                    Button("合并远端历史后推送") {
+                    Button(L10n.t("sync.push.mergeThenPush", "合并远端历史后推送")) {
                         showPushSheet = false
                         Task { await session.mergeRemoteHistoryThenPush() }
                     }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
-                    .help("先 git merge --allow-unrelated-histories，连上远端历史后再推送")
+                    .help(L10n.t("sync.push.mergeThenPushHelp", "先 git merge --allow-unrelated-histories，连上远端历史后再推送"))
                 } else {
-                    Button("推送") {
+                    Button(L10n.t("verb.push", "推送")) {
                         showPushSheet = false
                         Task { await session.push() }
                     }
@@ -760,7 +772,7 @@ struct SyncView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(normalPushBlocked)
                     .help(normalPushBlocked
-                          ? "远端有本地没有的提交：先拉取并合并，或勾上「强制推送」"
+                          ? L10n.t("sync.push.blockedHelp", "远端有本地没有的提交：先拉取并合并，或勾上「强制推送」")
                           : "")
                 }
             }
@@ -794,15 +806,15 @@ struct SyncView: View {
             if pf.remoteExists && !pf.sharesHistory {
                 notice(icon: "exclamationmark.triangle.fill",
                        tint: Palette.deletedText,
-                       title: "远端 \(pf.remoteRef) 与本地没有共同祖先",
-                       detail: "远端的 \(pf.behind) 个提交是另外初始化的（GitHub 建仓时生成的 LICENSE / README 之类），本地历史里没有它。普通推送会被 git 以 non-fast-forward 拒绝：合并进来能保住那些文件，强制推送则用本地历史覆盖它。") {
+                       title: L10n.t("sync.preflight.unrelated.title", "远端 %@ 与本地没有共同祖先", [pf.remoteRef]),
+                       detail: L10n.t("sync.preflight.unrelated.detail", "远端的 %d 个提交是另外初始化的（GitHub 建仓时生成的 LICENSE / README 之类），本地历史里没有它。普通推送会被 git 以 non-fast-forward 拒绝：合并进来能保住那些文件，强制推送则用本地历史覆盖它。", [pf.behind])) {
                     HStack(spacing: 8) {
-                        Button("合并远端历史后推送") {
+                        Button(L10n.t("sync.push.mergeThenPush", "合并远端历史后推送")) {
                             showPushSheet = false
                             Task { await session.mergeRemoteHistoryThenPush() }
                         }
                         .buttonStyle(.borderedProminent)
-                        Button("改用强制推送") {
+                        Button(L10n.t("sync.preflight.forcePush", "改用强制推送")) {
                             session.pushOptions.forceWithLease = true
                         }
                     }
@@ -811,21 +823,21 @@ struct SyncView: View {
             } else if pf.remoteExists && pf.sharesHistory && pf.behind > 0 {
                 notice(icon: "arrow.down.circle.fill",
                        tint: Palette.modifiedText,
-                       title: "远端比本地多 \(pf.behind) 个提交",
-                       detail: "直接推会被拒（non-fast-forward）。先关掉面板点「拉取并合并」，或者确认要覆盖远端时勾上强制推送。") {
-                    Button("改用强制推送") { session.pushOptions.forceWithLease = true }
+                       title: L10n.t("sync.preflight.behind.title", "远端比本地多 %d 个提交", [pf.behind]),
+                       detail: L10n.t("sync.preflight.behind.detail", "直接推会被拒（non-fast-forward）。先关掉面板点「拉取并合并」，或者确认要覆盖远端时勾上强制推送。")) {
+                    Button(L10n.t("sync.preflight.forcePush", "改用强制推送")) { session.pushOptions.forceWithLease = true }
                         .controlSize(.small)
                 }
             } else if !pf.remoteExists {
                 notice(icon: "plus.circle.fill",
                        tint: Palette.renamedText,
-                       title: "远端还没有 \(pf.remoteRef)",
-                       detail: "这次推送会在远端新建这个分支。") { EmptyView() }
+                       title: L10n.t("sync.preflight.newBranch.title", "远端还没有 %@", [pf.remoteRef]),
+                       detail: L10n.t("sync.preflight.newBranch.detail", "这次推送会在远端新建这个分支。")) { EmptyView() }
             } else if pf.ahead == 0 {
                 notice(icon: "checkmark.circle.fill",
                        tint: Palette.addedText,
-                       title: "本地没有可推的提交",
-                       detail: "\(pf.remoteRef) 已包含本地全部提交。") { EmptyView() }
+                       title: L10n.t("sync.preflight.upToDate.title", "本地没有可推的提交"),
+                       detail: L10n.t("sync.preflight.upToDate.detail", "%@ 已包含本地全部提交。", [pf.remoteRef])) { EmptyView() }
             }
         }
     }
@@ -889,12 +901,13 @@ struct SyncView: View {
     private var outputConsole: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("命令输出")
+                Text(L10n.t("sync.output.title", "命令输出"))
                     .font(TGType.font(10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if let result = session.lastResult {
-                    Label(result.ok ? "成功" : "失败",
+                    Label(result.ok ? L10n.t("sync.output.success", "成功")
+                                    : L10n.t("sync.output.failure", "失败"),
                           systemImage: result.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
                         .font(TGType.font(10))
                         .foregroundStyle(result.ok
@@ -911,7 +924,7 @@ struct SyncView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         if session.output.isEmpty {
-                            Text("点击上方按钮执行同步操作，命令输出会显示在这里。")
+                            Text(L10n.t("sync.output.empty", "点击上方按钮执行同步操作，命令输出会显示在这里。"))
                                 .font(TGType.font(11))
                                 .foregroundStyle(.tertiary)
                                 .padding(12)

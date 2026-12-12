@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var repos: [RepoRef] = []
 
     // git
-    @Published private(set) var gitSummary = "检测中…"
+    @Published private(set) var gitSummary = L10n.t("app.git.detecting", "检测中…")
 
     /// 每个仓库的扫描摘要（文件数 / 目录数 / 耗时 / 索引文件名）
     @Published private(set) var statusSummaries: [String: String] = [:]
@@ -92,12 +92,14 @@ final class AppModel: ObservableObject {
         extensionVisible = channel.isVisibleToExtension
 
         signer = LinkSigner.loadOrCreate(in: channel)
-        append("共享通道：\(channel.tier.rawValue) @ \(channel.root.path)", error: false)
+        append(L10n.t("app.log.channel", "共享通道：%@ @ %@",
+                      [channel.tier.rawValue, channel.root.path]), error: false)
         if !channelWritable {
-            append("⚠️ 共享通道不可写，将降级到 \(SharedChannelTier.appSupport.rawValue)", error: true)
+            append(L10n.t("app.log.channelNotWritable", "⚠️ 共享通道不可写，将降级到 %@",
+                      [SharedChannelTier.appSupport.rawValue]), error: true)
         }
         if !extensionVisible {
-            append("⚠️ Finder 扩展读不到这个通道，角标不会工作", error: true)
+            append(L10n.t("app.log.extensionInvisible", "⚠️ Finder 扩展读不到这个通道，角标不会工作"), error: true)
         }
 
         // 与对话框共用同一个 executor：它只保存 git 路径与环境变量，多建一个只会多探测一次
@@ -106,7 +108,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 let binaryPath = await executor.binaryPath
                 let result = try? await executor.run(["--version"])
-                let version = result?.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) ?? "未知"
+                let version = result?.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) ?? L10n.t("common.unknown", "未知")
                 self.gitSummary = "\(version)  ·  \(binaryPath)"
             }
 
@@ -124,7 +126,7 @@ final class AppModel: ObservableObject {
             }
             self.coordinator = coordinator
         } else {
-            gitSummary = "未找到 git"
+            gitSummary = L10n.t("app.git.notFound", "未找到 git")
         }
 
         repos = channel.readRegistry().repos
@@ -170,7 +172,7 @@ final class AppModel: ObservableObject {
         coordinator?.rescanAll(force: true)
         refreshExtensionState()
         refreshHeartbeat()
-        append("已刷新（\(repos.count) 个仓库）", error: false)
+        append(L10n.t("app.log.refreshedAll", "已刷新（%d 个仓库）", [repos.count]), error: false)
     }
 
     /// 读扩展心跳。这是判断"扩展到底有没有被 Finder 拉起来"的唯一可外部观测信号——
@@ -180,16 +182,20 @@ final class AppModel: ObservableObject {
         heartbeat = beat
         if let beat {
             let ageText = String(format: "%.0f", beat.age())
-            append("扩展心跳：\(ageText) 秒前，pid=\(beat.pid)，tier=\(beat.tier)，仓库=\(beat.repoCount)，角标=\(beat.badgeCount)",
+            append(L10n.t("app.log.heartbeat", "扩展心跳：%@ 秒前，pid=%d，tier=%@，仓库=%d，角标=%d",
+                          [ageText, beat.pid, beat.tier, beat.repoCount, beat.badgeCount]),
                    error: !beat.isFresh())
         } else {
-            append("没有扩展心跳 —— 扩展进程从未被 Finder 启动过", error: true)
+            append(L10n.t("app.log.noHeartbeat", "没有扩展心跳 —— 扩展进程从未被 Finder 启动过"), error: true)
         }
     }
 
     func refreshExtensionState() {
         extensionEnabled = FIFinderSyncController.isExtensionEnabled
-        append("Finder 扩展启用状态：\(extensionEnabled ? "已启用" : "未启用")", error: !extensionEnabled)
+        append(L10n.t("app.log.extensionState", "Finder 扩展启用状态：%@",
+                          [extensionEnabled ? L10n.t("common.enabled", "已启用")
+                                            : L10n.t("common.disabled", "未启用")]),
+               error: !extensionEnabled)
     }
 
     // MARK: - 演示环境
@@ -202,6 +208,7 @@ final class AppModel: ObservableObject {
         let root = demoDirectory
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
 
+        // l10n:ignore-start —— 演示仓库的文件名/内容故意用中文，用来演示 CJK 路径
         let files: [(String, String)] = [
             ("01-conflicted.txt", "冲突示例"),
             ("02-deleted.txt", "删除示例"),
@@ -221,6 +228,7 @@ final class AppModel: ObservableObject {
         try? fm.createDirectory(at: root.appendingPathComponent("子目录", isDirectory: true), withIntermediateDirectories: true)
         try? "子目录内的修改示例".write(to: root.appendingPathComponent("子目录/03-modified.txt"),
                                    atomically: true, encoding: .utf8)
+        // l10n:ignore-end
 
         // 真实 git 仓库，用于后续把状态接到真实 git
         if !fm.fileExists(atPath: root.appendingPathComponent(".git").path) {
@@ -231,7 +239,7 @@ final class AppModel: ObservableObject {
             process.waitUntilExit()
         }
 
-        append("演示目录已准备好：\(root.path)", error: false)
+        append(L10n.t("app.log.demoReady", "演示目录已准备好：%@", [root.path]), error: false)
         registerRepo(root)
     }
 
@@ -240,7 +248,7 @@ final class AppModel: ObservableObject {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "加入 TortoiseGit"
+        panel.prompt = L10n.t("app.panel.addPrompt", "加入 TortoiseGit")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         registerRepo(url)
     }
@@ -259,13 +267,13 @@ final class AppModel: ObservableObject {
             rebuildOverviews()
             rebuildOverviews()
             coordinator?.apply(repos: registry.repos)
-            append("已注册仓库：\(standardized.path)", error: false)
+            append(L10n.t("app.log.repoAdded", "已注册仓库：%@", [standardized.path]), error: false)
             if FileProviderDetector.isFileProviderPath(standardized.path) {
-                append("⚠️ 该目录位于 File Provider 位置（iCloud/Dropbox/OneDrive），macOS 无法显示角标", error: true)
+                append(L10n.t("app.log.fileProvider", "⚠️ 该目录位于 File Provider 位置（iCloud/Dropbox/OneDrive），macOS 无法显示角标"), error: true)
             }
             notifyExtensionConfigChanged()
         } catch {
-            append("写注册表失败：\(error)", error: true)
+            append(L10n.t("app.log.registryWriteFailed", "写注册表失败：%@", [String(describing: error)]), error: true)
         }
     }
 
@@ -274,7 +282,7 @@ final class AppModel: ObservableObject {
     func removeRepo(at url: URL) {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
         guard let repo = repos.first(where: { $0.root == path }) else {
-            append("这个目录没有注册过，无需移除：\(path)", error: true)
+            append(L10n.t("app.log.notRegistered", "这个目录没有注册过，无需移除：%@", [path]), error: true)
             return
         }
         removeRepo(repo)
@@ -285,11 +293,11 @@ final class AppModel: ObservableObject {
     func refreshRepo(at url: URL) {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
         guard coordinator != nil else {
-            append("状态引擎还没就绪，无法刷新：\(path)", error: true)
+            append(L10n.t("app.log.engineNotReady", "状态引擎还没就绪，无法刷新：%@", [path]), error: true)
             return
         }
         coordinator?.rescan(path: path, force: true)
-        append("已刷新仓库状态：\(path)", error: false)
+        append(L10n.t("app.log.repoRefreshed", "已刷新仓库状态：%@", [path]), error: false)
     }
 
     func removeRepo(_ repo: RepoRef) {
@@ -299,13 +307,13 @@ final class AppModel: ObservableObject {
             try channel.writeRegistry(registry)
         } catch {
             // 写不进去就不能假装已经移除：注册表还是旧的，角标也会继续显示
-            append("写注册表失败，仓库未移除：\(error)", error: true)
+            append(L10n.t("app.log.registryWriteKeep", "写注册表失败，仓库未移除：%@", [String(describing: error)]), error: true)
             return
         }
         repos = registry.repos
         rebuildOverviews()
         coordinator?.apply(repos: registry.repos)
-        append("已移除仓库：\(repo.root)", error: false)
+        append(L10n.t("app.log.repoRemoved", "已移除仓库：%@", [repo.root]), error: false)
         notifyExtensionConfigChanged()
     }
 
@@ -335,18 +343,20 @@ final class AppModel: ObservableObject {
 
     func handle(url: URL) {
         guard let link = TGLink.parse(url) else {
-            append("无法解析的 URL：\(url.absoluteString)", error: true)
+            append(L10n.t("app.log.urlParseFailed", "无法解析的 URL：%@", [url.absoluteString]), error: true)
             DispatchJournal.append("失败：URL 解析不了 \(url.absoluteString)", in: channel, source: "APP")
             notifyFailure(L10n.t("url.error.title", "TortoiseGit 无法执行这个操作"),
                           L10n.t("url.error.parse", "右键菜单传来的链接无法解析"))
             return
         }
 
+        // l10n:ignore-start —— 调度日志是调试输出，不进界面
         DispatchJournal.append("收到 verb=\(link.verb.rawValue) 签名=\(link.signature == nil ? "无" : "有") "
                                + "root=\(link.root?.path ?? "-") 路径数=\(link.paths.count) ts=\(link.timestamp)",
                                in: channel, source: "APP")
+        // l10n:ignore-end
 
-        var message = "收到 \(link.verb.rawValue)"
+        var message = L10n.t("app.log.dispatch", "收到 %@", [link.verb.rawValue])
         if let root = link.root { message += "  root=\(root.path)" }
         if !link.paths.isEmpty { message += "  paths=\(link.paths.map(\.lastPathComponent).joined(separator: ", "))" }
 
@@ -354,16 +364,19 @@ final class AppModel: ObservableObject {
         if !link.verb.isReadOnly {
             if let signer, let signature = link.signature {
                 let ok = signer.verify(payload: link.canonicalPayload(), signature: signature, timestamp: link.timestamp)
-                append(message + "  签名=\(ok ? "有效" : "无效")", error: !ok)
+                let verdict = ok ? L10n.t("common.valid", "有效") : L10n.t("common.invalid", "无效")
+                append(message + L10n.t("app.log.signature", "  签名=%@", [verdict]), error: !ok)
+                // l10n:ignore-start —— 同上
                 DispatchJournal.append("验签 verb=\(link.verb.rawValue) 结果=\(ok ? "有效" : "无效")",
                                        in: channel, source: "APP")
+                // l10n:ignore-end
                 guard ok else {
                     notifyFailure(L10n.t("url.error.title", "TortoiseGit 无法执行这个操作"),
-                                  L10n.t("url.error.signature", "「%@」的请求签名无效，已拒绝执行", [verbTitle(link.verb)]))
+                                  L10n.t("url.error.signature", "「%@」的请求签名无效，已拒绝执行", [FeatureNaming.display(link.verb)]))
                     return
                 }
             } else {
-                append(message + "  ⚠️ 无签名（原型期放行）", error: true)
+                append(message + L10n.t("app.log.unsigned", "  ⚠️ 无签名（原型期放行）"), error: true)
                 DispatchJournal.append("验签 verb=\(link.verb.rawValue) 结果=无签名放行", in: channel, source: "APP")
             }
         } else {
@@ -415,19 +428,20 @@ final class AppModel: ObservableObject {
             openDialog(verb: .help, root: link.root ?? demoDirectory)
         case .compareWithWorktree:
             // 这个动作必须知道"和哪个提交比"，URL 里没有提交信息，只能从界面里发起
-            append("「与工作区比较」需要指定提交，请在日志窗口、版本图或仓库浏览器的文件列表里使用。",
+            append(L10n.t("app.log.compareNeedsCommit",
+                          "「与工作区比较」需要指定提交，请在日志窗口、版本图或仓库浏览器的文件列表里使用。"),
                    error: true)
         default:
             // 其余动词一律落到对应的 TortoiseGit 式对话框
             guard let target = link.root ?? link.paths.first else {
-                append("「\(link.verb.rawValue)」没有指定仓库路径", error: true)
+                append(L10n.t("app.log.noRepoPath", "「%@」没有指定仓库路径", [FeatureNaming.display(link.verb)]), error: true)
                 DispatchJournal.append("失败：\(link.verb.rawValue) 没有仓库路径", in: channel, source: "APP")
                 notifyFailure(L10n.t("url.error.title", "TortoiseGit 无法执行这个操作"),
-                              L10n.t("url.error.noRepo", "「%@」没有指定仓库路径", [verbTitle(link.verb)]))
+                              L10n.t("url.error.noRepo", "「%@」没有指定仓库路径", [FeatureNaming.display(link.verb)]))
                 return
             }
             let repoRoot = resolveRepoRoot(for: target)
-            append("打开「\(verbTitle(link.verb))」：\(repoRoot.path)", error: false)
+            append(L10n.t("app.log.opening", "打开「%@」：%@", [FeatureNaming.display(link.verb), repoRoot.path]), error: false)
             DispatchJournal.append("打开窗口 \(link.verb.rawValue) → \(repoRoot.path)", in: channel, source: "APP")
             openDialog(verb: link.verb, root: repoRoot, paths: link.paths)
         }
@@ -461,18 +475,6 @@ final class AppModel: ObservableObject {
         return candidate
     }
 
-    private func verbTitle(_ verb: TGVerb) -> String {
-        switch verb {
-        case .commit: return "提交"
-        case .log: return "日志"
-        case .diff, .diffPrevious, .unified: return "差异"
-        case .compareWithWorktree: return "与工作区比较"
-        case .revert: return "还原"
-        case .sync, .pull, .push, .fetch: return "同步"
-        default: return verb.rawValue
-        }
-    }
-
     private func openTerminal(at url: URL) {
         let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
         NSWorkspace.shared.open([url], withApplicationAt: terminal,
@@ -482,17 +484,28 @@ final class AppModel: ObservableObject {
     // MARK: - 自检
 
     func runSelfCheck() {
-        append("—— 自检开始 ——", error: false)
-        append("通道 tier = \(channel.tier.rawValue)，扩展可见 = \(extensionVisible ? "是" : "否")", error: !extensionVisible)
-        append("通道可写 = \(channelWritable ? "是" : "否")", error: !channelWritable)
+        append(L10n.t("selfcheck.start", "—— 自检开始 ——"), error: false)
+        append(L10n.t("selfcheck.channel", "通道 tier = %@，扩展可见 = %@",
+                          [channel.tier.rawValue,
+                           extensionVisible ? L10n.t("common.yes", "是") : L10n.t("common.no", "否")]),
+               error: !extensionVisible)
+        append(L10n.t("selfcheck.writable", "通道可写 = %@",
+                          [channelWritable ? L10n.t("common.yes", "是") : L10n.t("common.no", "否")]),
+               error: !channelWritable)
 
         let keyOK = channel.readData(channel.linkKeyFile)?.count == 32
-        append("签名密钥 = \(keyOK ? "存在" : "缺失")", error: !keyOK)
+        append(L10n.t("selfcheck.key", "签名密钥 = %@",
+                          [keyOK ? L10n.t("selfcheck.keyPresent", "存在")
+                                 : L10n.t("selfcheck.keyMissing", "缺失")]),
+               error: !keyOK)
 
         let registry = channel.readRegistry()
-        append("注册仓库 = \(registry.repos.count) 个", error: registry.repos.isEmpty)
+        append(L10n.t("selfcheck.repos", "注册仓库 = %d 个", [registry.repos.count]), error: registry.repos.isEmpty)
 
-        append("Finder 扩展 = \(FIFinderSyncController.isExtensionEnabled ? "已启用" : "未启用")",
+        append(L10n.t("selfcheck.extension", "Finder 扩展 = %@",
+                          [FIFinderSyncController.isExtensionEnabled
+                           ? L10n.t("common.enabled", "已启用")
+                           : L10n.t("common.disabled", "未启用")]),
                error: !FIFinderSyncController.isExtensionEnabled)
 
         refreshHeartbeat()
@@ -501,13 +514,15 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 do {
                     let result = try await executor.status(in: self.demoDirectory, includeIgnored: false)
-                    self.append("git status 退出码 \(result.exitCode)，耗时 \(Int(result.duration * 1000))ms，输出 \(result.stdout.count) 字节", error: result.exitCode != 0)
+                    self.append(L10n.t("selfcheck.gitStatus", "git status 退出码 %d，耗时 %dms，输出 %d 字节",
+                                [result.exitCode, Int(result.duration * 1000), result.stdout.count]),
+                            error: result.exitCode != 0)
                 } catch {
-                    self.append("git status 失败：\(error)", error: true)
+                    self.append(L10n.t("selfcheck.gitFailed", "git status 失败：%@", [String(describing: error)]), error: true)
                 }
             }
         }
-        append("—— 自检结束 ——", error: false)
+        append(L10n.t("selfcheck.end", "—— 自检结束 ——"), error: false)
     }
 
     func append(_ text: String, error: Bool) {

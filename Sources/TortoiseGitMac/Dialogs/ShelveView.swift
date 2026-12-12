@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TGitCore
 import TGitKit
 
 @MainActor
@@ -38,13 +39,13 @@ final class ShelveSession: DialogSession {
     /// 搁置全部改动
     func shelveAll() async {
         let name = defaultShelfName()
-        let ok = await perform("搁置全部改动（\(dirtyPaths.count) 个文件）为「\(name)」") {
+        let ok = await perform(L10n.t("shelve.action.all", "搁置全部改动（%d 个文件）为「%@」", [dirtyPaths.count, name])) {
             _ = try await self.repository.shelve(name: name)
             return nil
         }
         if ok {
-            succeed("已搁置为「\(name)」，工作区已恢复到上次提交的状态",
-                    detail: "随时可以在右侧把它应用回来")
+            succeed(L10n.t("shelve.notice.all", "已搁置为「%@」，工作区已恢复到上次提交的状态", [name]),
+                    detail: L10n.t("shelve.notice.allDetail", "随时可以在右侧把它应用回来"))
             await load()
         }
     }
@@ -52,35 +53,38 @@ final class ShelveSession: DialogSession {
     /// 搁置选中的文件（从提交窗口的语义借来：勾选框里选过的路径）
     func shelveSelected(_ paths: [String]) async {
         let name = defaultShelfName()
-        let ok = await perform("搁置 \(paths.count) 个文件为「\(name)」") {
+        let ok = await perform(L10n.t("shelve.action.selected", "搁置 %d 个文件为「%@」", [paths.count, name])) {
             _ = try await self.repository.shelve(name: name, paths: paths)
             return nil
         }
         if ok {
-            succeed("已搁置为「\(name)」")
+            succeed(L10n.t("shelve.notice.selected", "已搁置为「%@」", [name]))
             await load()
         }
     }
 
     func unshelve(_ shelf: ShelfEntry) async {
-        let ok = await perform("应用货架「\(shelf.name)」（\(shelf.paths.count) 个文件）") {
+        let ok = await perform(L10n.t("shelve.action.unshelve", "应用货架「%@」（%d 个文件）",
+                                      [shelf.name, shelf.paths.count])) {
             let result = try await self.repository.unshelve(name: shelf.name)
             guard result.exitCode == 0 else { throw GitError.nonZeroExit(result.exitCode, result.stderr) }
             return result.stdoutText + result.stderr
         }
         if ok {
-            succeed("已应用「\(shelf.name)」", detail: "货架保留着——应用到别的分支或确认不再需要时，再点「删除」")
+            succeed(L10n.t("shelve.notice.unshelved", "已应用「%@」", [shelf.name]),
+                    detail: L10n.t("shelve.notice.unshelvedDetail",
+                                   "货架保留着——应用到别的分支或确认不再需要时，再点「删除」"))
             await load()
         }
     }
 
     func delete(_ shelf: ShelfEntry) async {
-        let ok = await perform("删除货架「\(shelf.name)」") {
+        let ok = await perform(L10n.t("shelve.action.delete", "删除货架「%@」", [shelf.name])) {
             _ = try await self.repository.deleteShelve(name: shelf.name)
             return nil
         }
         if ok {
-            succeed("已删除「\(shelf.name)」")
+            succeed(L10n.t("shelve.notice.deleted", "已删除「%@」", [shelf.name]))
             await load()
         }
     }
@@ -104,8 +108,9 @@ struct ShelveView: View {
 
     var body: some View {
         DialogScaffold(icon: "archivebox",
-                       title: "搁置 — \(session.root.lastPathComponent)",
-                       subtitle: "\(session.shelves.count) 个货架 · \(session.dirtyPaths.count) 个改动文件") {
+                       title: L10n.t("shelve.title", "搁置 — %@", [session.root.lastPathComponent]),
+                       subtitle: L10n.t("shelve.subtitle", "%d 个货架 · %d 个改动文件",
+                                        [session.shelves.count, session.dirtyPaths.count])) {
             VStack(spacing: 0) {
                 if let notice = session.notice {
                     DialogNoticeBar(level: notice.isError ? .failure : .success,
@@ -116,8 +121,9 @@ struct ShelveView: View {
                 Divider()
                 if session.shelves.isEmpty && session.dirtyPaths.isEmpty {
                     EmptyHint(icon: "archivebox",
-                              text: "没有货架，也没有待搁置的改动",
-                              detail: "搁置 = 把工作区改动存成命名补丁，文件回到上次提交的状态；比储藏更适合「这活儿先放几天」")
+                              text: L10n.t("shelve.empty.none", "没有货架，也没有待搁置的改动"),
+                              detail: L10n.t("shelve.empty.noneDetail",
+                                             "搁置 = 把工作区改动存成命名补丁，文件回到上次提交的状态；比储藏更适合「这活儿先放几天」"))
                 } else {
                     HSplitView {
                         list.frame(minWidth: 260, idealWidth: 320, maxWidth: 420)
@@ -130,7 +136,7 @@ struct ShelveView: View {
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
             Spacer()
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 880, minHeight: 540)
@@ -145,13 +151,14 @@ struct ShelveView: View {
                     .font(TGType.font(11))
                     .foregroundStyle(.secondary)
                 Text(session.dirtyPaths.isEmpty
-                     ? "工作区没有已跟踪改动"
-                     : "工作区有 \(session.dirtyPaths.count) 个已跟踪改动")
+                     ? L10n.t("shelve.summary.clean", "工作区没有已跟踪改动")
+                     : L10n.t("shelve.summary.dirty", "工作区有 %d 个已跟踪改动",
+                              [session.dirtyPaths.count]))
                     .font(TGType.font(11))
                 Spacer()
-                Button("搁置全部改动") { Task { await session.shelveAll() } }
+                Button(L10n.t("shelve.button.all", "搁置全部改动")) { Task { await session.shelveAll() } }
                     .disabled(session.dirtyPaths.isEmpty || session.busy)
-                    .help("存成命名补丁并恢复文件；未跟踪文件不进货架")
+                    .help(L10n.t("shelve.help.all", "存成命名补丁并恢复文件；未跟踪文件不进货架"))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -188,7 +195,7 @@ struct ShelveView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(shelf.name)
                     .font(TGType.font(11.5, weight: isSelected ? .semibold : .regular))
-                Text("\(shelf.displayDate) · \(shelf.paths.count) 个文件")
+                Text(L10n.t("shelve.row.summary", "%@ · %d 个文件", [shelf.displayDate, shelf.paths.count]))
                     .font(TGType.font(9))
                     .foregroundStyle(.tertiary)
             }
@@ -200,9 +207,9 @@ struct ShelveView: View {
         .contentShape(Rectangle())
         .onTapGesture { session.selectedName = shelf.name }
         .contextMenu {
-            Button("应用货架（恢复改动）") { Task { await session.unshelve(shelf) } }
+            Button(L10n.t("shelve.button.unshelve", "应用货架（恢复改动）")) { Task { await session.unshelve(shelf) } }
             Divider()
-            Button("删除货架…", role: .destructive) { Task { await session.delete(shelf) } }
+            Button(L10n.t("shelve.button.delete", "删除货架…"), role: .destructive) { Task { await session.delete(shelf) } }
         }
     }
 
@@ -220,7 +227,7 @@ struct ShelveView: View {
                         Spacer()
                     }
 
-                    Text("搁置的文件")
+                    Text(L10n.t("shelve.detail.files", "搁置的文件"))
                         .font(TGType.font(10, weight: .semibold))
                         .foregroundStyle(.secondary)
                     ForEach(shelf.paths, id: \.self) { path in
@@ -230,12 +237,12 @@ struct ShelveView: View {
                     }
 
                     HStack(spacing: 8) {
-                        Button("应用货架（恢复改动）") {
+                        Button(L10n.t("shelve.button.unshelve", "应用货架（恢复改动）")) {
                             Task { await session.unshelve(shelf) }
                         }
                         .disabled(session.busy)
-                        .help("用 git apply --3way 恢复补丁；货架保留，可以重复应用")
-                        Button("删除货架…", role: .destructive) {
+                        .help(L10n.t("shelve.help.unshelve", "用 git apply --3way 恢复补丁；货架保留，可以重复应用"))
+                        Button(L10n.t("shelve.button.delete", "删除货架…"), role: .destructive) {
                             Task { await session.delete(shelf) }
                         }
                         .disabled(session.busy)
@@ -247,7 +254,9 @@ struct ShelveView: View {
             }
             .background(Color(nsColor: .textBackgroundColor))
         } else {
-            EmptyHint(icon: "archivebox", text: "选一个货架", detail: "左边点一下，这里显示里面存了哪些文件")
+            EmptyHint(icon: "archivebox",
+                      text: L10n.t("shelve.detail.empty", "选一个货架"),
+                      detail: L10n.t("shelve.detail.emptyDetail", "左边点一下，这里显示里面存了哪些文件"))
         }
     }
 
@@ -270,7 +279,7 @@ struct WrapPathChips: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("点一下整行就只搁置这些文件；不选就点上面的「搁置全部改动」")
+            Text(L10n.t("shelve.chips.hint", "点一下整行就只搁置这些文件；不选就点上面的「搁置全部改动」"))
                 .font(TGType.font(9))
                 .foregroundStyle(.tertiary)
             FlowLayoutCompat(paths: paths, onSelect: onSelect)
@@ -303,7 +312,8 @@ struct FlowLayoutCompat: View {
                                 .background(Capsule().fill(Color.secondary.opacity(0.10)))
                         }
                         .buttonStyle(.plain)
-                        .help("搁置这一批：\(rows[rowIndex].joined(separator: "、"))")
+                        .help(L10n.t("shelve.chips.help", "搁置这一批：%@",
+                                     [rows[rowIndex].joined(separator: L10n.t("shelve.listSeparator", "、"))]))
                     }
                 }
             }

@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 // MARK: - 远程认证（HTTPS 凭据）
 
@@ -16,9 +17,9 @@ extension GitRepository {
 
         public var errorDescription: String? {
             switch self {
-            case .invalidHost: return "远程地址里没解析出主机名"
-            case .emptyUserName: return "用户名不能为空"
-            case .emptySecret: return "Token / 密码不能为空"
+            case .invalidHost: return L10n.t("auth.error.invalidHost", "远程地址里没解析出主机名")
+            case .emptyUserName: return L10n.t("auth.error.emptyUserName", "用户名不能为空")
+            case .emptySecret: return L10n.t("auth.error.emptySecret", "Token / 密码不能为空")
             }
         }
     }

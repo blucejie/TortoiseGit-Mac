@@ -476,7 +476,7 @@ extension GitFeatureIntegrationTests {
         XCTAssertNotEqual(result.exitCode, 0, "同一行各自修改应当冲突")
 
         let state = await repository.operationInProgress()
-        XCTAssertEqual(state, "拣选", "应停留在拣选中断状态")
+        XCTAssertEqual(state, .cherryPick, "应停留在拣选中断状态")
 
         let conflicts = await repository.unmergedPaths()
         XCTAssertEqual(conflicts, ["a.txt"])
@@ -503,7 +503,7 @@ extension GitFeatureIntegrationTests {
 
         _ = try await repository.cherryPick(featureHead)
         let interrupted = await repository.operationInProgress()
-        XCTAssertEqual(interrupted, "拣选")
+        XCTAssertEqual(interrupted, .cherryPick)
 
         let abort = try await repository.cherryPickAbort()
         XCTAssertEqual(abort.exitCode, 0, "中止应成功：\(abort.stderr)")

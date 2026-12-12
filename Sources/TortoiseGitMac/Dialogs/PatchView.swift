@@ -8,13 +8,21 @@ final class PatchSession: DialogSession {
     enum Mode: String, CaseIterable, Identifiable {
         case create, apply
         var id: String { rawValue }
-        var label: String { self == .create ? "创建补丁" : "应用补丁" }
+        var label: String {
+            self == .create
+                ? L10n.t("verb.createPatch", "创建补丁")
+                : L10n.t("verb.applyPatch", "应用补丁")
+        }
     }
 
     enum Source: String, CaseIterable, Identifiable {
         case worktree, commit
         var id: String { rawValue }
-        var label: String { self == .worktree ? "工作区改动" : "某个提交（format-patch）" }
+        var label: String {
+            self == .worktree
+                ? L10n.t("patch.source.worktree", "工作区改动")
+                : L10n.t("patch.source.commit", "某个提交（format-patch）")
+        }
     }
 
     let root: URL
@@ -33,6 +41,8 @@ final class PatchSession: DialogSession {
     @Published var patchFile: URL?
     @Published var threeWay = true
     @Published var checkResult: String?
+    /// 「检查」是否通过。颜色用它判断，不去比对本地化后的文案。
+    @Published var checkPassed = false
 
     init(root: URL, repository: GitRepository, workspace: GitWorkspace) {
         self.root = root
@@ -58,7 +68,7 @@ final class PatchSession: DialogSession {
                 break
             }
         } catch {
-            notice = Message(text: "读取仓库失败", detail: (error as? GitError)?.description ?? "\(error)", isError: true)
+            notice = Message(text: L10n.t("patch.error.loadFailed", "读取仓库失败"), detail: (error as? GitError)?.description ?? "\(error)", isError: true)
         }
         isLoading = false
     }
@@ -66,38 +76,40 @@ final class PatchSession: DialogSession {
     var selectedCommitEntry: CommitEntry? { commits.first { $0.hash == selectedCommit } }
 
     func createPatch(to destination: URL) async {
-        let ok = await perform("生成补丁") {
+        let ok = await perform(L10n.t("patch.action.create", "生成补丁")) {
             let data: Data
             switch self.source {
             case .worktree:
                 data = try await self.repository.createPatch(paths: Array(self.selectedPaths),
                                                              includeUntracked: self.includeUntracked)
             case .commit:
-                guard let hash = self.selectedCommit else { throw GitError.launchFailed("先选择一个提交") }
+                guard let hash = self.selectedCommit else { throw GitError.launchFailed(L10n.t("patch.error.noCommit", "先选择一个提交")) }
                 data = try await self.repository.formatPatch(commit: hash)
             }
             guard !data.isEmpty else {
-                throw GitError.launchFailed("没有可写入补丁的改动")
+                throw GitError.launchFailed(L10n.t("patch.error.nothingToPatch", "没有可写入补丁的改动"))
             }
             try data.write(to: destination)
-            return "已写入 \(Self.byteText(data.count))：\(destination.path)"
+            return L10n.t("patch.output.written", "已写入 %@：%@", [Self.byteText(data.count), destination.path])
         }
-        if ok { succeed("补丁已创建", detail: destination.path) }
+        if ok { succeed(L10n.t("patch.notice.created", "补丁已创建"), detail: destination.path) }
     }
 
     func check() async {
         guard let file = patchFile else {
-            notice = Message(text: "先选择补丁文件", isError: true)
+            notice = Message(text: L10n.t("patch.error.noFile", "先选择补丁文件"), isError: true)
             return
         }
         checkResult = nil
-        let ok = await perform("检查补丁能否应用") {
+        checkPassed = false
+        let ok = await perform(L10n.t("patch.action.check", "检查补丁能否应用")) {
             let result = try await self.workspace.checkPatch(file, in: self.root, threeWay: self.threeWay)
             return result.output
         }
         if ok {
-            checkResult = "可以应用"
-            succeed("补丁可以干净地应用")
+            checkPassed = true
+            checkResult = L10n.t("patch.check.ok", "可以应用")
+            succeed(L10n.t("patch.notice.checkOk", "补丁可以干净地应用"))
         } else {
             checkResult = notice?.detail
         }
@@ -105,10 +117,18 @@ final class PatchSession: DialogSession {
 
     func apply(useMail: Bool, dryRun: Bool) async {
         guard let file = patchFile else {
-            notice = Message(text: "先选择补丁文件", isError: true)
+            notice = Message(text: L10n.t("patch.error.noFile", "先选择补丁文件"), isError: true)
             return
         }
-        let ok = await perform("\(useMail ? "git am" : "git apply")\(dryRun ? "（仅统计）" : "")") {
+        let commandLabel: String
+        if dryRun {
+            commandLabel = useMail
+                ? L10n.t("patch.action.statsMail", "git am（仅统计）")
+                : L10n.t("patch.action.stats", "git apply（仅统计）")
+        } else {
+            commandLabel = useMail ? "git am" : "git apply"
+        }
+        let ok = await perform(commandLabel) {
             let result: GitResult
             if useMail {
                 result = try await self.workspace.applyMailPatch(file, in: self.root, threeWay: self.threeWay)
@@ -121,7 +141,9 @@ final class PatchSession: DialogSession {
             return output
         }
         if ok && !dryRun {
-            succeed(useMail ? "补丁已作为提交应用" : "补丁已应用到工作区")
+            succeed(useMail
+                ? L10n.t("patch.notice.appliedMail", "补丁已作为提交应用")
+                : L10n.t("patch.notice.applied", "补丁已应用到工作区"))
         }
     }
 
@@ -135,7 +157,7 @@ struct PatchView: View {
 
     var body: some View {
         DialogScaffold(icon: "doc.badge.plus",
-                       title: "补丁 — \(session.root.lastPathComponent)",
+                       title: L10n.t("patch.title", "补丁 — %@", [session.root.lastPathComponent]),
                        subtitle: session.mode.label) {
             VStack(spacing: 0) {
                 header
@@ -155,21 +177,21 @@ struct PatchView: View {
             if session.busy { ProgressView().controlSize(.small) }
             Spacer()
             if session.mode == .create {
-                Button("生成补丁…") { exportPatch() }
+                Button(L10n.t("patch.button.create", "生成补丁…")) { exportPatch() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(session.busy)
             } else {
-                Button("检查") { Task { await session.check() } }
+                Button(L10n.t("patch.button.check", "检查")) { Task { await session.check() } }
                     .disabled(session.patchFile == nil || session.busy)
-                Button("仅统计") { Task { await session.apply(useMail: false, dryRun: true) } }
+                Button(L10n.t("patch.button.stats", "仅统计")) { Task { await session.apply(useMail: false, dryRun: true) } }
                     .disabled(session.patchFile == nil || session.busy)
-                Button("应用") { Task { await session.apply(useMail: false, dryRun: false) } }
+                Button(L10n.t("patch.button.apply", "应用")) { Task { await session.apply(useMail: false, dryRun: false) } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(session.patchFile == nil || session.busy)
-                Button("作为提交应用（am）") { Task { await session.apply(useMail: true, dryRun: false) } }
+                Button(L10n.t("patch.button.am", "作为提交应用（am）")) { Task { await session.apply(useMail: true, dryRun: false) } }
                     .disabled(session.patchFile == nil || session.busy)
             }
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 760, minHeight: 560)
@@ -201,7 +223,7 @@ struct PatchView: View {
 
     private var createBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            FormRow(label: "来源") {
+            FormRow(label: L10n.t("patch.label.source", "来源")) {
                 Picker("", selection: $session.source) {
                     ForEach(PatchSession.Source.allCases) { source in
                         Text(source.label).tag(source)
@@ -213,27 +235,27 @@ struct PatchView: View {
 
             if session.source == .worktree {
                 HStack(spacing: 10) {
-                    Toggle("包含未跟踪文件", isOn: $session.includeUntracked)
+                    Toggle(L10n.t("common.includeUntracked", "包含未跟踪文件"), isOn: $session.includeUntracked)
                         .toggleStyle(.checkbox)
                         .font(TGType.font(10.5))
-                    Button("全选") {
+                    Button(L10n.t("patch.button.selectAll", "全选")) {
                         session.selectedPaths = Set(session.entries.filter { !$0.isConflicted }.map(\.path))
                     }
                     .controlSize(.small)
-                    Button("全不选") { session.selectedPaths.removeAll() }
+                    Button(L10n.t("patch.button.selectNone", "全不选")) { session.selectedPaths.removeAll() }
                         .controlSize(.small)
                     Spacer()
                 }
                 .padding(.leading, 100)
 
                 if session.entries.isEmpty {
-                    EmptyHint(icon: "checkmark.circle", text: "工作区没有改动")
+                    EmptyHint(icon: "checkmark.circle", text: L10n.t("patch.empty.clean", "工作区没有改动"))
                 } else {
                     list
                 }
             } else {
                 HStack(spacing: 8) {
-                    Text("提交")
+                    Text(L10n.t("patch.label.commit", "提交"))
                         .font(TGType.font(10.5))
                         .foregroundStyle(.secondary)
                     Picker("", selection: $session.selectedCommit) {
@@ -245,7 +267,7 @@ struct PatchView: View {
                     .frame(maxWidth: 460)
                 }
                 .padding(.leading, 100)
-                Text("用 format-patch 生成，可以直接「作为提交应用（am）」，作者与提交信息都会保留。")
+                Text(L10n.t("patch.hint.formatPatch", "用 format-patch 生成，可以直接「作为提交应用（am）」，作者与提交信息都会保留。"))
                     .font(TGType.font(10))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 100)
@@ -292,30 +314,30 @@ struct PatchView: View {
 
     private var applyBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            FormRow(label: "补丁文件") {
+            FormRow(label: L10n.t("patch.label.file", "补丁文件")) {
                 HStack(spacing: 6) {
-                    Text(session.patchFile?.path ?? "（未选择）")
+                    Text(session.patchFile?.path ?? L10n.t("patch.placeholder.noFile", "（未选择）"))
                         .font(TGType.font(10.5, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: 340, alignment: .leading)
-                    Button("选择…") { choosePatch() }
+                    Button(L10n.t("patch.button.choose", "选择…")) { choosePatch() }
                         .controlSize(.small)
                 }
             }
-            FormRow(label: "选项") {
-                Toggle("三方合并（--3way），冲突时留下冲突标记", isOn: $session.threeWay)
+            FormRow(label: L10n.t("common.options", "选项")) {
+                Toggle(L10n.t("patch.option.threeWay", "三方合并（--3way），冲突时留下冲突标记"), isOn: $session.threeWay)
                     .toggleStyle(.checkbox)
                     .font(TGType.font(10.5))
             }
             if let check = session.checkResult {
                 Text(check)
                     .font(TGType.font(10, design: .monospaced))
-                    .foregroundStyle(check.contains("可以") ? Color.green : Color.red)
+                    .foregroundStyle(session.checkPassed ? Color.green : Color.red)
                     .padding(.leading, 100)
                     .textSelection(.enabled)
             }
-            Text("「应用」把改动写进工作区，不产生提交；「作为提交应用」对应 git am，适合 format-patch 生成的补丁。")
+            Text(L10n.t("patch.hint.applyModes", "「应用」把改动写进工作区，不产生提交；「作为提交应用」对应 git am，适合 format-patch 生成的补丁。"))
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 100)
@@ -333,17 +355,18 @@ struct PatchView: View {
         panel.allowedContentTypes = [.init(filenameExtension: "patch") ?? .data,
                                      .init(filenameExtension: "diff") ?? .data,
                                      .plainText]
-        panel.prompt = "选择补丁"
+        panel.prompt = L10n.t("patch.panel.choosePrompt", "选择补丁")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         session.patchFile = url
         session.checkResult = nil
+        session.checkPassed = false
     }
 
     private func exportPatch() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(session.root.lastPathComponent)-\(Self.timestamp()).patch"
         panel.canCreateDirectories = true
-        panel.prompt = "保存补丁"
+        panel.prompt = L10n.t("patch.panel.savePrompt", "保存补丁")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { await session.createPatch(to: url) }
     }

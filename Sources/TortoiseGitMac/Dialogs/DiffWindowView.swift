@@ -50,7 +50,7 @@ struct DiffWindowView: View {
                     if session.showsModePicker {
                         Picker("", selection: $session.mode) {
                             ForEach(DiffSession.Mode.allCases) { mode in
-                                Text(mode.rawValue).tag(mode)
+                                Text(mode.title).tag(mode)
                             }
                         }
                         .pickerStyle(.segmented)
@@ -78,7 +78,7 @@ struct DiffWindowView: View {
                     Text(errorText)
                         .font(TGType.font(11))
                         .foregroundStyle(.secondary)
-                    Button("重试") { Task { await session.load() } }
+                    Button(L10n.t("diff.error.retry", "重试")) { Task { await session.load() } }
                         .controlSize(.small)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -107,24 +107,27 @@ struct DiffWindowView: View {
             HStack {
                 if mergeState.currentFileIsBinary {
                     // 二进制文件没有行数增减与「第几块」，底部改报字节数与差异数
-                    Text((mergeState.binaryDiff?.shortSummary ?? "二进制")
-                         + (session.diff.files.count > 1 ? "  ·  \(session.diff.files.count) 个文件" : ""))
+                    Text((mergeState.binaryDiff?.shortSummary ?? L10n.t("diff.footer.binary", "二进制"))
+                         + (session.diff.files.count > 1
+                            ? L10n.t("diff.footer.fileCount", "  ·  %d 个文件", [session.diff.files.count])
+                            : ""))
                         .font(TGType.font(10, design: .monospaced))
                         .foregroundStyle(.secondary)
                 } else {
                     if !session.diff.files.isEmpty {
-                        Text("+\(session.diff.totalAdded)  −\(session.diff.totalDeleted)  ·  \(session.diff.files.count) 个文件")
+                        Text(L10n.t("diff.footer.summary", "+%d  −%d  ·  %d 个文件",
+                                    [session.diff.totalAdded, session.diff.totalDeleted, session.diff.files.count]))
                             .font(TGType.font(10, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
                     if session.style == .merge && !mergeState.sideBySide.isEmpty {
-                        Text("差异 \(mergeState.positionText)")
+                        Text(L10n.t("diff.footer.position", "差异 %@", [mergeState.positionText]))
                             .font(TGType.font(10, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
                 }
                 if session.hasUnsavedChanges {
-                    Text("● 未保存")
+                    Text(L10n.t("diff.footer.unsaved", "● 未保存"))
                         .font(TGType.font(10, weight: .medium))
                         .foregroundStyle(.orange)
                 }
@@ -147,36 +150,39 @@ struct DiffWindowView: View {
                     Button {
                         mergePane.toggleVisibility()
                     } label: {
-                        Label("合并结果", systemImage: "arrow.triangle.merge")
+                        Label(L10n.t("diff.footer.mergeResult", "合并结果"), systemImage: "arrow.triangle.merge")
                     }
                     .tint(mergePane.isVisible ? .accentColor : .secondary)
-                    .help("在窗口下半部分按冲突块决定内容，直接产出合并结果（⌥⌘M）")
+                    .help(L10n.t("diff.footer.mergeResult.help",
+                                 "在窗口下半部分按冲突块决定内容，直接产出合并结果（⌥⌘M）"))
                     .keyboardShortcut("m", modifiers: [.command, .option])
                 }
 
                 if session.allowsWorktreeEditing && session.style == .merge {
-                    Button("还原") {
+                    Button(L10n.t("verb.revert", "还原")) {
                         Task { await session.revertCurrentFileEdits() }
                     }
                     .disabled(!session.hasUnsavedChanges)
-                    .help("放弃未保存的修改，从磁盘重新读取")
+                    .help(L10n.t("diff.footer.revert.help", "放弃未保存的修改，从磁盘重新读取"))
 
-                    Button("保存") {
+                    Button(L10n.t("common.save", "保存")) {
                         Task { await session.saveCurrentFile() }
                     }
                     .keyboardShortcut("s", modifiers: .command)
                     .disabled(!session.hasUnsavedChanges || session.savingPath != nil)
-                    .help("保存当前文件（⌘S）")
+                    .help(L10n.t("diff.footer.save.help", "保存当前文件（⌘S）"))
 
-                    Button("另存为…") { session.saveAs() }
+                    Button(L10n.t("diff.footer.saveAs", "另存为…")) { session.saveAs() }
                         .disabled(session.currentPath == nil)
-                        .help("把当前缓冲另存到别处，不动工作区文件（编码与行尾沿用原文件）")
+                        .help(L10n.t("diff.footer.saveAs.help",
+                                     "把当前缓冲另存到别处，不动工作区文件（编码与行尾沿用原文件）"))
 
-                    Button("导出补丁") { session.exportPatch() }
-                        .help("把当前文件的改动导出成 .patch（与当前忽略选项、上下文行数一致）")
+                    Button(L10n.t("diff.footer.exportPatch", "导出补丁")) { session.exportPatch() }
+                        .help(L10n.t("diff.footer.exportPatch.help",
+                                     "把当前文件的改动导出成 .patch（与当前忽略选项、上下文行数一致）"))
                 }
 
-                Button("关闭") { dismiss() }
+                Button(L10n.t("common.close", "关闭")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
             .controlSize(.small)
@@ -190,15 +196,16 @@ struct DiffWindowView: View {
         .onAppear { session.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in session.undoManager = manager }
         .onChange(of: mergeState.selectedFileID) { _, _ in session.fileSelectionChanged() }
-        .alert("文件已被其他程序修改", isPresented: conflictBinding) {
-            Button("覆盖保存") { Task { await session.saveCurrentFile(force: true) } }
-            Button("重新加载") { Task { await session.revertCurrentFileEdits() } }
-            Button("取消", role: .cancel) { session.externalConflictPath = nil }
+        .alert(L10n.t("diff.alert.externalChange.title", "文件已被其他程序修改"), isPresented: conflictBinding) {
+            Button(L10n.t("diff.alert.externalChange.overwrite", "覆盖保存")) { Task { await session.saveCurrentFile(force: true) } }
+            Button(L10n.t("diff.alert.externalChange.reload", "重新加载")) { Task { await session.revertCurrentFileEdits() } }
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) { session.externalConflictPath = nil }
         } message: {
-            Text("保存前发现磁盘上的内容已经变了。覆盖会丢掉别的程序的修改；重新加载则放弃这里的编辑。")
+            Text(L10n.t("diff.alert.externalChange.message",
+                        "保存前发现磁盘上的内容已经变了。覆盖会丢掉别的程序的修改；重新加载则放弃这里的编辑。"))
         }
-        .alert("无法编辑", isPresented: editingNoticeBinding) {
-            Button("知道了") { session.clearEditingError() }
+        .alert(L10n.t("diff.alert.cannotEdit.title", "无法编辑"), isPresented: editingNoticeBinding) {
+            Button(L10n.t("common.gotIt", "知道了")) { session.clearEditingError() }
         } message: {
             Text(session.editingError ?? "")
         }
@@ -230,23 +237,25 @@ struct DiffWindowView: View {
                         session.takeBlock(group: group, mode: .bothRightFirst)
                     }
                     Divider()
-                    Button(session.markedGroups.contains(group) ? "取消标记此块" : "标记此块（⌘M）") {
+                    Button(session.markedGroups.contains(group)
+                           ? L10n.t("diff.block.unmark", "取消标记此块")
+                           : L10n.t("diff.block.mark", "标记此块（⌘M）")) {
                         session.toggleMark(group: group)
                     }
                 }
                 if session.markedGroups.count > 1 {
                     Divider()
-                    Button("把 \(session.markedGroups.count) 个标记块都改用旧版本") {
+                    Button(L10n.t("diff.block.applyMarked", "把 %d 个标记块都改用旧版本", [session.markedGroups.count])) {
                         session.applyMarkedBlocks()
                     }
                 }
             } else {
-                Text("没有可操作的变更块")
+                Text(L10n.t("diff.block.empty", "没有可操作的变更块"))
             }
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: "square.split.2x1")
-                Text("块")
+                Text(L10n.t("diff.block.label", "块"))
                 Image(systemName: "chevron.down")
                     .font(TGType.font(7, weight: .semibold))
             }
@@ -255,7 +264,8 @@ struct DiffWindowView: View {
         .menuIndicator(.hidden)
         .buttonStyle(.bordered)
         .fixedSize()
-        .help("对当前块（左缘有蓝条的那一块）操作：采用左栏 / 两边都要 / 标记；也可以直接右键某一变更块")
+        .help(L10n.t("diff.block.help",
+                     "对当前块（左缘有蓝条的那一块）操作：采用左栏 / 两边都要 / 标记；也可以直接右键某一变更块"))
     }
 
     private var conflictBinding: Binding<Bool> {
@@ -289,7 +299,7 @@ struct DiffWindowView: View {
         if session.style == .rawPatch {
             // 「显示原始补丁」：保留旧的单列统一格式渲染
             DiffRenderedView(diff: session.diff,
-                             emptyText: session.isLoading ? "读取中…" : "没有差异")
+                             emptyText: session.isLoading ? L10n.t("diff.loading", "读取中…") : L10n.t("diff.empty", "没有差异"))
         } else if session.isWholeFileEditing {
             DiffWholeFileEditorView(session: session)
         } else if session.mergeState.sideBySide.files.count > 1 {
@@ -302,13 +312,13 @@ struct DiffWindowView: View {
                     .frame(minWidth: 160, idealWidth: 220, maxWidth: 320, maxHeight: .infinity)
 
                 DiffMergeView(state: mergeState,
-                              emptyText: session.isLoading ? "读取中…" : "没有差异",
+                              emptyText: session.isLoading ? L10n.t("diff.loading", "读取中…") : L10n.t("diff.empty", "没有差异"),
                               isLoading: session.isLoading,
                               inlineEdit: session.inlineEditContext)
             }
         } else {
             DiffMergeView(state: mergeState,
-                          emptyText: session.isLoading ? "读取中…" : "没有差异",
+                          emptyText: session.isLoading ? L10n.t("diff.loading", "读取中…") : L10n.t("diff.empty", "没有差异"),
                           isLoading: session.isLoading,
                           inlineEdit: session.inlineEditContext)
         }
@@ -344,7 +354,7 @@ struct UnavailableFeatureView: View {
             Image(systemName: "hammer")
                 .font(TGType.font(26, weight: .light))
                 .foregroundStyle(.tertiary)
-            Text("「\(FeatureNaming.chinese(verb))」尚未实现")
+            Text(L10n.t("action.notImplemented", "「%@」尚未实现", [FeatureNaming.display(verb)]))
                 .font(TGType.font(13, weight: .semibold))
             if let note = FeatureNaming.note(verb) {
                 Text(note)
@@ -362,7 +372,7 @@ struct UnavailableFeatureView: View {
                     .truncationMode(.head)
                     .padding(.horizontal, 20)
             }
-            Button("知道了") { dismiss() }
+            Button(L10n.t("common.gotIt", "知道了")) { dismiss() }
                 .keyboardShortcut(.defaultAction)
         }
         .frame(width: 420, height: 230)
@@ -371,50 +381,51 @@ struct UnavailableFeatureView: View {
 }
 
 enum FeatureNaming {
-    static func chinese(_ verb: TGVerb) -> String {
+    /// 动词的显示名。窗口标题、占位提示、诊断日志都用它，必须本地化。
+    static func display(_ verb: TGVerb) -> String {
         switch verb {
-        case .log: return "日志"
-        case .diff, .diffPrevious, .unified: return "差异"
-        case .compareWithWorktree: return "与工作区比较"
-        case .blame: return "追溯（Blame）"
-        case .revisionGraph: return "版本图"
-        case .repoBrowser: return "仓库浏览器"
-        case .properties: return "属性"
-        case .reflog: return "引用日志"
-        case .commit: return "提交"
-        case .add: return "添加"
-        case .revert: return "还原"
-        case .resolve: return "解决冲突"
-        case .clean: return "清理"
-        case .rename: return "重命名"
-        case .delete: return "删除"
-        case .ignore: return "忽略"
-        case .pull: return "拉取"
-        case .push: return "推送"
-        case .fetch: return "取回"
-        case .sync: return "同步"
-        case .switchTo: return "切换分支"
-        case .branch: return "创建分支"
-        case .merge: return "合并"
-        case .rebase: return "变基"
-        case .tag: return "打标签"
-        case .stash: return "贮藏"
-        case .shelve: return "搁置"
-        case .bisect: return "二分查找"
-        case .submodule: return "子模块"
-        case .createPatch: return "创建补丁"
-        case .applyPatch: return "应用补丁"
-        case .export: return "导出"
-        case .clone: return "克隆"
-        case .initRepo: return "创建仓库"
-        case .addRepo: return "添加仓库"
-        case .removeRepo: return "移除仓库"
-        case .terminal: return "终端"
-        case .refresh: return "刷新"
-        case .settings: return "设置"
-        case .help: return "帮助"
-        case .about: return "关于"
-        case .selfCheck: return "自检"
+        case .log: return L10n.t("verb.log", "日志")
+        case .diff, .diffPrevious, .unified: return L10n.t("verb.diff", "差异")
+        case .compareWithWorktree: return L10n.t("verb.compareWithWorktree", "与工作区比较")
+        case .blame: return L10n.t("verb.blame", "追溯（Blame）")
+        case .revisionGraph: return L10n.t("verb.revisionGraph", "版本图")
+        case .repoBrowser: return L10n.t("verb.repoBrowser", "仓库浏览器")
+        case .properties: return L10n.t("verb.properties", "属性")
+        case .reflog: return L10n.t("verb.reflog", "引用日志")
+        case .commit: return L10n.t("verb.commit", "提交")
+        case .add: return L10n.t("verb.add", "添加")
+        case .revert: return L10n.t("verb.revert", "还原")
+        case .resolve: return L10n.t("verb.resolve", "解决冲突")
+        case .clean: return L10n.t("verb.clean", "清理")
+        case .rename: return L10n.t("verb.rename", "重命名")
+        case .delete: return L10n.t("verb.delete", "删除")
+        case .ignore: return L10n.t("verb.ignore", "忽略")
+        case .pull: return L10n.t("verb.pull", "拉取")
+        case .push: return L10n.t("verb.push", "推送")
+        case .fetch: return L10n.t("verb.fetch", "取回")
+        case .sync: return L10n.t("verb.sync", "同步")
+        case .switchTo: return L10n.t("verb.switchTo", "切换分支")
+        case .branch: return L10n.t("verb.branch", "创建分支")
+        case .merge: return L10n.t("verb.merge", "合并")
+        case .rebase: return L10n.t("verb.rebase", "变基")
+        case .tag: return L10n.t("verb.tag", "打标签")
+        case .stash: return L10n.t("verb.stash", "贮藏")
+        case .shelve: return L10n.t("verb.shelve", "搁置")
+        case .bisect: return L10n.t("verb.bisect", "二分查找")
+        case .submodule: return L10n.t("verb.submodule", "子模块")
+        case .createPatch: return L10n.t("verb.createPatch", "创建补丁")
+        case .applyPatch: return L10n.t("verb.applyPatch", "应用补丁")
+        case .export: return L10n.t("verb.export", "导出")
+        case .clone: return L10n.t("verb.clone", "克隆")
+        case .initRepo: return L10n.t("verb.initRepo", "创建仓库")
+        case .addRepo: return L10n.t("verb.addRepo", "添加仓库")
+        case .removeRepo: return L10n.t("verb.removeRepo", "移除仓库")
+        case .terminal: return L10n.t("verb.terminal", "终端")
+        case .refresh: return L10n.t("verb.refresh", "刷新")
+        case .settings: return L10n.t("verb.settings", "设置")
+        case .help: return L10n.t("verb.help", "帮助")
+        case .about: return L10n.t("verb.about", "关于")
+        case .selfCheck: return L10n.t("verb.selfCheck", "自检")
         }
     }
 

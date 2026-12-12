@@ -131,8 +131,8 @@ struct DialogNoticeBar: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
-                .help("关闭提示")
-                .accessibilityLabel("关闭提示")
+                .help(L10n.t("dialog.closeHint", "关闭提示"))
+                .accessibilityLabel(L10n.t("dialog.closeHint", "关闭提示"))
             }
         }
         .padding(.horizontal, 10)
@@ -273,7 +273,7 @@ final class ActionSession: ObservableObject {
                 for line in text.split(separator: "\n") { log(String(line)) }
             }
             succeeded = true
-            log("✓ 完成")
+            log(L10n.t("action.done", "✓ 完成"))
             busy = false
             return true
         } catch {
@@ -340,7 +340,7 @@ class DialogSession: ObservableObject {
         LongTaskNotifier.shared.prepare()
         do {
             if let text = try await work(), !text.isEmpty { log(text) }
-            log("✓ 完成")
+            log(L10n.t("action.done", "✓ 完成"))
             busy = false
             LongTaskNotifier.shared.finish(label: label, ok: true, detail: nil,
                                            duration: Date().timeIntervalSince(startedAt),
@@ -348,7 +348,7 @@ class DialogSession: ObservableObject {
             return true
         } catch {
             let text = (error as? GitError)?.description ?? String(describing: error)
-            notice = Message(text: "\(label)失败", detail: text, isError: true)
+            notice = Message(text: L10n.t("action.failed", "%@失败", [label]), detail: text, isError: true)
             log("! " + text)
             busy = false
             LongTaskNotifier.shared.finish(label: label, ok: false, detail: text,
@@ -377,12 +377,12 @@ struct EmptyTargetView: View {
             Image(systemName: "cursorarrow.click")
                 .font(TGType.font(24, weight: .light))
                 .foregroundStyle(.quaternary)
-            Text("「\(FeatureNaming.chinese(verb))」需要选中一个文件")
+            Text(L10n.t("action.selectFileRequired", "「%@」需要选中一个文件", [FeatureNaming.display(verb)]))
                 .font(TGType.font(12, weight: .medium))
-            Text("在 Finder 里右键点中某个文件再试一次。")
+            Text(L10n.t("action.selectFileHint", "在 Finder 里右键点中某个文件再试一次。"))
                 .font(TGType.font(10.5))
                 .foregroundStyle(.secondary)
-            Button("知道了") { DialogClose.current() }
+            Button(L10n.t("common.gotIt", "知道了")) { DialogClose.current() }
                 .keyboardShortcut(.defaultAction)
                 .controlSize(.small)
         }

@@ -53,28 +53,30 @@ public struct StatusEntry: Sendable, Hashable, Identifiable {
     /// 中文状态描述，用于列表第二列
     public var statusText: String {
         switch kind {
-        case .untracked: return "未跟踪"
-        case .ignored: return "已忽略"
-        case .unmerged: return "冲突"
+        case .untracked: return L10n.t("state.untracked", "未跟踪")
+        case .ignored: return L10n.t("state.ignored", "已忽略")
+        case .unmerged: return L10n.t("state.conflict", "冲突")
         case .tracked:
             let parts = [
                 hasIndexChange ? Self.label(for: x, staged: true) : nil,
                 hasWorktreeChange ? Self.label(for: y, staged: false) : nil,
             ].compactMap { $0 }
-            return parts.isEmpty ? "无变化" : parts.joined(separator: " / ")
+            return parts.isEmpty ? L10n.t("state.unchanged", "无变化") : parts.joined(separator: " / ")
         }
     }
 
     private static func label(for column: Character?, staged: Bool) -> String? {
         guard let column else { return nil }
         switch column {
-        case "M": return staged ? "已暂存修改" : "已修改"
-        case "A": return "已暂存新增"
-        case "D": return staged ? "已暂存删除" : "已删除"
-        case "R": return "已重命名"
-        case "C": return "已复制"
-        case "T": return "类型变更"
-        case "U": return "冲突"
+        case "M": return staged ? L10n.t("state.stagedModified", "已暂存修改")
+                                : L10n.t("state.modified", "已修改")
+        case "A": return L10n.t("state.stagedAdded", "已暂存新增")
+        case "D": return staged ? L10n.t("state.stagedDeleted", "已暂存删除")
+                                : L10n.t("state.deleted", "已删除")
+        case "R": return L10n.t("state.renamed", "已重命名")
+        case "C": return L10n.t("state.copied", "已复制")
+        case "T": return L10n.t("state.typeChanged", "类型变更")
+        case "U": return L10n.t("state.conflict", "冲突")
         default: return nil
         }
     }
@@ -133,10 +135,10 @@ public struct StatusSnapshot: Sendable {
     public var isDetached: Bool { branch == nil || branch == "(detached)" }
 
     public var branchSummary: String {
-        let name = branch ?? "(未知分支)"
+        let name = branch ?? L10n.t("state.unknownBranch", "(未知分支)")
         var parts = [name]
-        if ahead > 0 { parts.append("领先 \(ahead)") }
-        if behind > 0 { parts.append("落后 \(behind)") }
+        if ahead > 0 { parts.append(L10n.t("state.ahead", "领先 %d", [ahead])) }
+        if behind > 0 { parts.append(L10n.t("state.behind", "落后 %d", [behind])) }
         return parts.joined(separator: " · ")
     }
 }

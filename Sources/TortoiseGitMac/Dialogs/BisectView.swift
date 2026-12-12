@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TGitCore
 import TGitKit
 
 @MainActor
@@ -24,27 +25,29 @@ final class BisectSession: DialogSession {
     func start() async {
         let bad = startBad.trimmingCharacters(in: .whitespaces)
         let good = startGood.trimmingCharacters(in: .whitespaces)
-        let ok = await perform("开始二分（坏 = \(bad)，好 = \(good.isEmpty ? "暂不指定" : good)）") {
+        let ok = await perform(L10n.t("bisect.action.startWith",
+                                      "开始二分（坏 = %@，好 = %@）",
+                                      [bad, good.isEmpty ? L10n.t("bisect.value.unspecified", "暂不指定") : good])) {
             let result = try await self.repository.bisectStart(bad: bad, good: good.isEmpty ? nil : good)
             guard result.exitCode == 0 else { throw GitError.nonZeroExit(result.exitCode, result.stderr) }
             return result.stdoutText + result.stderr
         }
         if ok {
-            succeed("二分已开始，在当前提交上试试看，然后回答「好的 / 坏的」")
+            succeed(L10n.t("bisect.notice.started", "二分已开始，在当前提交上试试看，然后回答「好的 / 坏的」"))
             await load()
         }
     }
 
     func answerGood(_ revision: String? = nil) async {
-        await answer("标记为「好的」", { try await self.repository.bisectGood(revision) })
+        await answer(L10n.t("bisect.action.markGood", "标记为「好的」"), { try await self.repository.bisectGood(revision) })
     }
 
     func answerBad(_ revision: String? = nil) async {
-        await answer("标记为「坏的」", { try await self.repository.bisectBad(revision) })
+        await answer(L10n.t("bisect.action.markBad", "标记为「坏的」"), { try await self.repository.bisectBad(revision) })
     }
 
     func answerSkip(_ revision: String? = nil) async {
-        await answer("跳过这个提交", { try await self.repository.bisectSkip(revision) })
+        await answer(L10n.t("bisect.action.skip", "跳过这个提交"), { try await self.repository.bisectSkip(revision) })
     }
 
     private func answer(_ label: String,
@@ -56,22 +59,22 @@ final class BisectSession: DialogSession {
         }
         if ok {
             if let conclusion = state?.conclusion {
-                succeed("定位完成：\(conclusion)", detail: "确认结果后点「结束二分」回到原来的位置")
+                succeed(L10n.t("bisect.notice.found", "定位完成：%@", [conclusion]), detail: L10n.t("bisect.notice.foundDetail", "确认结果后点「结束二分」回到原来的位置"))
             } else {
-                succeed("\(label)完成，git 已切到下一个待测试的提交")
+                succeed(L10n.t("bisect.notice.answered", "%@完成，git 已切到下一个待测试的提交", [label]))
             }
             await load()
         }
     }
 
     func reset() async {
-        let ok = await perform("结束二分（回到开始前的位置）") {
+        let ok = await perform(L10n.t("bisect.action.reset", "结束二分（回到开始前的位置）")) {
             let result = try await self.repository.bisectReset()
             guard result.exitCode == 0 else { throw GitError.nonZeroExit(result.exitCode, result.stderr) }
             return result.stdoutText + result.stderr
         }
         if ok {
-            succeed("已结束二分，回到开始前的检出位置")
+            succeed(L10n.t("bisect.notice.reset", "已结束二分，回到开始前的检出位置"))
             await load()
         }
     }
@@ -82,8 +85,10 @@ struct BisectView: View {
 
     var body: some View {
         DialogScaffold(icon: "arrow.triangle.capsulepath",
-                       title: "二分查找 — \(session.root.lastPathComponent)",
-                       subtitle: session.state?.inProgress == true ? "进行中" : "定位第一个坏提交") {
+                       title: L10n.t("bisect.title", "二分查找 — %@", [session.root.lastPathComponent]),
+                       subtitle: session.state?.inProgress == true
+                           ? L10n.t("bisect.subtitle.inProgress", "进行中")
+                           : L10n.t("bisect.subtitle.start", "定位第一个坏提交")) {
             VStack(spacing: 0) {
                 if let notice = session.notice {
                     DialogNoticeBar(level: notice.isError ? .failure : .success,
@@ -98,10 +103,10 @@ struct BisectView: View {
             if session.busy { ProgressView().controlSize(.small) }
             Spacer()
             if session.state?.inProgress == true {
-                Button("结束二分") { Task { await session.reset() } }
+                Button(L10n.t("bisect.action.endBisect", "结束二分")) { Task { await session.reset() } }
                     .disabled(session.busy)
             }
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 760, minHeight: 520)
@@ -125,34 +130,34 @@ struct BisectView: View {
                     .font(TGType.font(16))
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("反复回答「这个提交是好的还是坏的」，git 会自动缩小范围")
+                    Text(L10n.t("bisect.intro.title", "反复回答「这个提交是好的还是坏的」，git 会自动缩小范围"))
                         .font(TGType.font(11.5, weight: .medium))
-                    Text("适合「昨天还好好的，今天坏了」这类问题。开始前最好先确认当前没有未提交的改动。")
+                    Text(L10n.t("bisect.intro.detail", "适合「昨天还好好的，今天坏了」这类问题。开始前最好先确认当前没有未提交的改动。"))
                         .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                 }
             }
 
             HStack(spacing: 8) {
-                Text("坏的（已确认有问题）")
+                Text(L10n.t("bisect.field.bad", "坏的（已确认有问题）"))
                     .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 120, alignment: .trailing)
-                TextField("提交号 / 分支 / tag，通常是 HEAD", text: $session.startBad)
+                TextField(L10n.t("bisect.field.badPlaceholder", "提交号 / 分支 / tag，通常是 HEAD"), text: $session.startBad)
                     .textFieldStyle(.roundedBorder)
             }
             HStack(spacing: 8) {
-                Text("好的（最后确认正常的）")
+                Text(L10n.t("bisect.field.good", "好的（最后确认正常的）"))
                     .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 120, alignment: .trailing)
-                TextField("可留空，之后在窗口里回答", text: $session.startGood)
+                TextField(L10n.t("bisect.field.goodPlaceholder", "可留空，之后在窗口里回答"), text: $session.startGood)
                     .textFieldStyle(.roundedBorder)
-                Button("开始二分") { Task { await session.start() } }
+                Button(L10n.t("bisect.action.start", "开始二分")) { Task { await session.start() } }
                     .disabled(session.startBad.trimmingCharacters(in: .whitespaces).isEmpty || session.busy)
             }
 
-            Text("提示：git 会在两个版本之间来回检出提交，每切一个位置就重新编译 / 测试，然后在下面回答。")
+            Text(L10n.t("bisect.hint", "提示：git 会在两个版本之间来回检出提交，每切一个位置就重新编译 / 测试，然后在下面回答。"))
                 .font(TGType.font(9.5))
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -170,7 +175,7 @@ struct BisectView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.seal.fill")
                         .foregroundStyle(.red)
-                    Text("已定位：第一个坏提交")
+                    Text(L10n.t("bisect.found.title", "已定位：第一个坏提交"))
                         .font(TGType.font(12, weight: .semibold))
                     Spacer()
                 }
@@ -185,7 +190,7 @@ struct BisectView: View {
                 Image(systemName: "scope")
                     .font(TGType.font(11))
                     .foregroundStyle(.secondary)
-                Text("当前检出：\(String(state.currentHash.prefix(10)))")
+                Text(L10n.t("bisect.current", "当前检出：%@", [String(state.currentHash.prefix(10))]))
                     .font(TGType.font(11, design: .monospaced))
                     .textSelection(.enabled)
                 Spacer()
@@ -195,7 +200,7 @@ struct BisectView: View {
                 Button {
                     Task { await session.answerGood() }
                 } label: {
-                    Label("好的（没有问题）", systemImage: "hand.thumbsup")
+                    Label(L10n.t("bisect.answer.good", "好的（没有问题）"), systemImage: "hand.thumbsup")
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(session.busy)
@@ -203,7 +208,7 @@ struct BisectView: View {
                 Button {
                     Task { await session.answerBad() }
                 } label: {
-                    Label("坏的（有问题）", systemImage: "hand.thumbsdown")
+                    Label(L10n.t("bisect.answer.bad", "坏的（有问题）"), systemImage: "hand.thumbsdown")
                 }
                 .tint(.red)
                 .disabled(session.busy)
@@ -211,13 +216,13 @@ struct BisectView: View {
                 Button {
                     Task { await session.answerSkip() }
                 } label: {
-                    Label("跳过（无法测试）", systemImage: "forward.end")
+                    Label(L10n.t("bisect.answer.skip", "跳过（无法测试）"), systemImage: "forward.end")
                 }
                 .disabled(session.busy)
             }
 
             if !state.logText.isEmpty {
-                Text("判定历史（git bisect log）")
+                Text(L10n.t("bisect.history.title", "判定历史（git bisect log）"))
                     .font(TGType.font(10, weight: .semibold))
                     .foregroundStyle(.secondary)
                 ScrollView {

@@ -17,7 +17,7 @@ final class LogSession: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var errorText: String?
     /// 拣选 / 反转 / 合并 / 变基停在中间时不为 nil（值为「拣选」「变基」这类中文名）
-    @Published private(set) var interruptedOperation: String?
+    @Published private(set) var interruptedOperation: GitOperation?
     @Published var filter = ""
     @Published var pathFilter: String?
     let mergeState = DiffMergeState()
@@ -49,18 +49,6 @@ final class LogSession: ObservableObject {
 
     private var pageSize: Int { AppPreferences.logPageSize }
     private var loadTask: Task<Void, Never>?
-
-    /// `operationInProgress()` 返回的是 TGitKit 的中文代号（合并/拣选/还原提交/变基），
-    /// 比对仍用原值；显示时映射成本地化名。
-    static func displayName(forOperation operation: String) -> String {
-        switch operation {
-        case "拣选": return L10n.t("log.operation.cherryPick", "拣选")
-        case "还原提交": return L10n.t("log.operation.revert", "还原提交")
-        case "合并": return L10n.t("log.operation.merge", "合并")
-        case "变基": return L10n.t("log.operation.rebase", "变基")
-        default: return operation
-        }
-    }
 
     init(root: URL, repository: GitRepository) {
         self.root = root
@@ -106,18 +94,18 @@ final class LogSession: ObservableObject {
     /// 解决冲突后继续被打断的拣选 / 反转
     func continueInterruptedOperation() async -> Bool {
         guard let operation = interruptedOperation else { return false }
-        let ok = await actions.run(L10n.t("log.action.continue", "继续%@", [Self.displayName(forOperation: operation)])) {
+        let ok = await actions.run(L10n.t("log.action.continue", "继续%@", [operation.displayName])) {
             let r = try await self.continueCommand(for: operation)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .success, text: L10n.t("log.notice.continueDone", "已继续并完成%@", [Self.displayName(forOperation: operation)]), detail: nil)
+            notice = Notice(level: .success, text: L10n.t("log.notice.continueDone", "已继续并完成%@", [operation.displayName]), detail: nil)
             await reload()
         } else {
             let conflicts = await repository.unmergedPaths()
             notice = Notice(level: conflicts.isEmpty ? .failure : .warning,
-                            text: conflicts.isEmpty ? L10n.t("log.notice.continueFailed", "继续%@失败", [Self.displayName(forOperation: operation)]) : L10n.t("log.notice.conflictsRemain", "还有文件没解决冲突"),
+                            text: conflicts.isEmpty ? L10n.t("log.notice.continueFailed", "继续%@失败", [operation.displayName]) : L10n.t("log.notice.conflictsRemain", "还有文件没解决冲突"),
                             detail: conflicts.isEmpty ? actions.errorText
                                    : conflicts.joined(separator: "\n"))
         }
@@ -127,33 +115,39 @@ final class LogSession: ObservableObject {
     /// 放弃被打断的拣选 / 反转，回到操作前的状态
     func abortInterruptedOperation() async -> Bool {
         guard let operation = interruptedOperation else { return false }
-        let ok = await actions.run(L10n.t("log.action.abort", "中止%@", [Self.displayName(forOperation: operation)])) {
+        let ok = await actions.run(L10n.t("log.action.abort", "中止%@", [operation.displayName])) {
             let r = try await self.abortCommand(for: operation)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .info, text: L10n.t("log.notice.abortDone", "已中止%@", [Self.displayName(forOperation: operation)]), detail: L10n.t("log.notice.abortDetail", "工作区回到操作前的状态。"))
+            notice = Notice(level: .info, text: L10n.t("log.notice.abortDone", "已中止%@", [operation.displayName]), detail: L10n.t("log.notice.abortDetail", "工作区回到操作前的状态。"))
             await reload()
         } else {
-            notice = Notice(level: .failure, text: L10n.t("log.notice.abortFailed", "中止%@失败", [Self.displayName(forOperation: operation)]), detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.abortFailed", "中止%@失败", [operation.displayName]), detail: actions.errorText)
         }
         return ok
     }
 
-    private func continueCommand(for operation: String) async throws -> GitResult {
+    private func continueCommand(for operation: GitOperation) async throws -> GitResult {
         switch operation {
-        case "拣选": return try await repository.cherryPickContinue()
-        case "还原提交": return try await repository.revertContinue()
-        default: throw GitError.launchFailed("日志窗口不支持继续\(operation)，请到对应窗口处理")
+        case .cherryPick: return try await repository.cherryPickContinue()
+        case .revert: return try await repository.revertContinue()
+        case .merge, .rebase:
+            throw GitError.launchFailed(L10n.t("log.error.unsupportedContinue",
+                                              "日志窗口不支持继续%@，请到对应窗口处理",
+                                              [operation.displayName]))
         }
     }
 
-    private func abortCommand(for operation: String) async throws -> GitResult {
+    private func abortCommand(for operation: GitOperation) async throws -> GitResult {
         switch operation {
-        case "拣选": return try await repository.cherryPickAbort()
-        case "还原提交": return try await repository.revertAbort()
-        default: throw GitError.launchFailed("日志窗口不支持中止\(operation)，请到对应窗口处理")
+        case .cherryPick: return try await repository.cherryPickAbort()
+        case .revert: return try await repository.revertAbort()
+        case .merge, .rebase:
+            throw GitError.launchFailed(L10n.t("log.error.unsupportedAbort",
+                                              "日志窗口不支持中止%@，请到对应窗口处理",
+                                              [operation.displayName]))
         }
     }
 
@@ -217,14 +211,14 @@ final class LogSession: ObservableObject {
             await exitComparison()
         case .alreadyPrimary:
             notice = Notice(level: .info,
-                            text: "当前提交是对比的基准版本",
-                            detail: "按住 ⌘ 点击另一个提交开始对比。")
+                            text: L10n.t("log.compare.isBase", "当前提交是对比的基准版本"),
+                            detail: L10n.t("log.compare.startHint", "按住 ⌘ 点击另一个提交开始对比。"))
         case .becomePrimary:
             // 此刻 comparisonHash == nil，select 不会误触 exitComparison
             await select(commit: commit)
             notice = Notice(level: .info,
-                            text: "已选 \(commit.shortHash) 为对比基准",
-                            detail: "再按住 ⌘ 点击另一个提交开始对比。")
+                            text: L10n.t("log.compare.selectedAsBase", "已选 %@ 为对比基准", [commit.shortHash]),
+                            detail: L10n.t("log.compare.selectedAsBaseDetail", "再按住 ⌘ 点击另一个提交开始对比。"))
         case .becomeSecondary:
             comparisonHash = commit.hash
             selectedPath = nil
@@ -533,7 +527,7 @@ struct LogView: View {
             cmdMonitor.onCmdClick = { hash in
                 ClickDiag.write("LogView onCmdClick hash=\(hash.prefix(8))")
                 guard let commit = session.visibleCommits.first(where: { $0.hash == hash }) else {
-                    ClickDiag.write("LogView onCmdClick hash 不在 visibleCommits 中")
+                    ClickDiag.write(L10n.t("log.diag.cmdClickNotInList", "LogView onCmdClick hash 不在 visibleCommits 中"))
                     return
                 }
                 Task { await session.toggleComparison(with: commit) }
@@ -610,9 +604,9 @@ struct LogView: View {
     /// 拣选 / 反转停在冲突里时的收尾横幅。
     /// 只对日志窗口自己发起的两种操作给按钮；合并、变基有各自的窗口。
     @ViewBuilder
-    private func interruptedBanner(_ operation: String) -> some View {
-        let handled = operation == "拣选" || operation == "还原提交"
-        let shown = LogSession.displayName(forOperation: operation)
+    private func interruptedBanner(_ operation: GitOperation) -> some View {
+        let handled = operation == .cherryPick || operation == .revert
+        let shown = operation.displayName
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(TGType.font(11))
@@ -1093,7 +1087,7 @@ struct LogView: View {
                     pendingRestore = (file.displayPath, range.older)
                 }
             }
-            Button("复制路径") {
+            Button(L10n.t("log.menu.copyPath", "复制路径")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(file.displayPath, forType: .string)
             }

@@ -30,11 +30,11 @@ final class DialogRouter {
             openInit(directory: paths.first ?? root)
             return
         case .about:
-            openPlain(key: "about", title: "关于 TortoiseGit Mac",
+            openPlain(key: "about", title: L10n.t("window.about", "关于 TortoiseGit Mac"),
                       content: AnyView(AboutView()), size: NSSize(width: 640, height: 560))
             return
         case .help:
-            openPlain(key: "help", title: "帮助",
+            openPlain(key: "help", title: L10n.t("window.help", "帮助"),
                       content: AnyView(HelpView()), size: NSSize(width: 740, height: 620))
             return
         case .terminal:
@@ -60,7 +60,8 @@ final class DialogRouter {
         }
 
         guard let repository = GitService.repository(at: root) else {
-            presentError("找不到 git", "无法定位 git 可执行文件，所有仓库操作都不可用。")
+            presentError(L10n.t("git.missing.title", "找不到 git"),
+                     L10n.t("git.missing.all", "无法定位 git 可执行文件，所有仓库操作都不可用。"))
             return
         }
 
@@ -317,7 +318,7 @@ final class DialogRouter {
             return
         }
         let session = SettingsSession(repository: nil)
-        let window = makeWindow(title: "TortoiseGit Mac 设置",
+        let window = makeWindow(title: L10n.t("window.settings", "TortoiseGit Mac 设置"),
                                 content: AnyView(SettingsView(session: session)),
                                 size: NSSize(width: 760, height: 500),
                                 key: key)
@@ -342,22 +343,24 @@ final class DialogRouter {
 
     func openClone() {
         guard let workspace = GitService.workspace else {
-            presentError("找不到 git", "无法定位 git 可执行文件，克隆不可用。")
+            presentError(L10n.t("git.missing.title", "找不到 git"),
+                     L10n.t("git.missing.clone", "无法定位 git 可执行文件，克隆不可用。"))
             return
         }
         let session = CloneSession(workspace: workspace)
-        openPlain(key: "clone", title: "克隆仓库",
+        openPlain(key: "clone", title: L10n.t("window.clone", "克隆仓库"),
                   content: AnyView(CloneView(session: session)),
                   size: NSSize(width: 760, height: 480))
     }
 
     func openInit(directory: URL?) {
         guard let workspace = GitService.workspace else {
-            presentError("找不到 git", "无法定位 git 可执行文件，无法创建仓库。")
+            presentError(L10n.t("git.missing.title", "找不到 git"),
+                     L10n.t("git.missing.init", "无法定位 git 可执行文件，无法创建仓库。"))
             return
         }
         let session = InitSession(workspace: workspace, suggested: directory)
-        openPlain(key: "init", title: "创建仓库",
+        openPlain(key: "init", title: L10n.t("window.init", "创建仓库"),
                   content: AnyView(InitRepoView(session: session)),
                   size: NSSize(width: 660, height: 360))
     }
@@ -519,7 +522,7 @@ final class DialogRouter {
     }
 
     private func windowTitle(verb: TGVerb, root: URL) -> String {
-        "\(FeatureNaming.chinese(verb)) — \(root.lastPathComponent)"
+        "\(FeatureNaming.display(verb)) — \(root.lastPathComponent)"
     }
 
     private func presentError(_ title: String, _ message: String) {
@@ -527,7 +530,7 @@ final class DialogRouter {
         alert.messageText = title
         alert.informativeText = message
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: L10n.t("common.okay", "好"))
         alert.runModal()
     }
 }

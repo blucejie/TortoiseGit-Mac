@@ -26,10 +26,10 @@ public struct TreeEntry: Identifiable, Sendable {
     public let objectHash: String
 
     public var typeLabel: String {
-        if isSubmodule { return "子模块" }
-        if isDirectory { return "目录" }
-        if mode == "120000" { return "符号链接" }
-        return "文件"
+        if isSubmodule { return L10n.t("props.type.submodule", "子模块") }
+        if isDirectory { return L10n.t("props.type.directory", "目录") }
+        if mode == "120000" { return L10n.t("props.type.symlink", "符号链接") }
+        return L10n.t("props.type.file", "文件")
     }
 
     public var modeLabel: String {
@@ -229,6 +229,30 @@ extension GitRepository {
     /// 保持"能拿到什么就显示什么"：拿不到的分组整块省略，而不是显示一堆 —
     /// 对未跟踪文件没必要假装有 git 对象信息。
     public func properties(of path: String) async -> [PropertyItem] {
+        // 分组/字段名是给人看的，跟着界面语言走；值里的路径、哈希等保持原样
+        let gDisk = L10n.t("props.group.disk", "磁盘")
+        let gContent = L10n.t("props.group.content", "内容")
+        let gIndex = L10n.t("props.group.index", "git 索引")
+        let gLastCommit = L10n.t("props.group.lastCommit", "最近提交")
+        let gAttributes = L10n.t("props.group.attributes", "属性")
+        let gIgnore = L10n.t("props.group.ignore", "忽略规则")
+        let kSize = L10n.t("props.key.size", "大小")
+        let kModified = L10n.t("props.key.modified", "修改时间")
+        let kCreated = L10n.t("props.key.created", "创建时间")
+        let kPermissions = L10n.t("props.key.permissions", "权限")
+        let kType = L10n.t("props.key.type", "类型")
+        let kStatus = L10n.t("props.key.status", "状态")
+        let kEncoding = L10n.t("props.key.encoding", "编码")
+        let kLines = L10n.t("props.key.lines", "行数")
+        let kCharacters = L10n.t("props.key.characters", "字符数")
+        let kEntries = L10n.t("props.key.entries", "条目数")
+        let kMode = L10n.t("props.key.mode", "模式")
+        let kObjectHash = L10n.t("props.key.objectHash", "对象哈希")
+        let kCommit = L10n.t("props.key.commit", "提交")
+        let kAuthor = L10n.t("props.key.author", "作者")
+        let kTime = L10n.t("props.key.time", "时间")
+        let kMessage = L10n.t("props.key.message", "说明")
+        let kHits = L10n.t("props.key.hits", "命中")
         var items: [PropertyItem] = []
         let absolute = root.appendingPathComponent(path).path
         let fm = FileManager.default
@@ -236,33 +260,35 @@ extension GitRepository {
         // 1) 磁盘
         if let attrs = try? fm.attributesOfItem(atPath: absolute) {
             if let size = attrs[.size] as? NSNumber {
-                items.append(.init(group: "磁盘", key: "大小", value: Self.byteText(size.int64Value)))
+                items.append(.init(group: gDisk, key: kSize, value: Self.byteText(size.int64Value)))
             }
             if let modified = attrs[.modificationDate] as? Date {
-                items.append(.init(group: "磁盘", key: "修改时间", value: Self.dateText(modified)))
+                items.append(.init(group: gDisk, key: kModified, value: Self.dateText(modified)))
             }
             if let created = attrs[.creationDate] as? Date {
-                items.append(.init(group: "磁盘", key: "创建时间", value: Self.dateText(created)))
+                items.append(.init(group: gDisk, key: kCreated, value: Self.dateText(created)))
             }
             if let mode = attrs[.posixPermissions] as? NSNumber {
-                items.append(.init(group: "磁盘", key: "权限", value: String(format: "%o", mode.intValue)))
+                items.append(.init(group: gDisk, key: kPermissions, value: String(format: "%o", mode.intValue)))
             }
             if attrs[.type] as? FileAttributeType == .typeDirectory {
-                items.append(.init(group: "磁盘", key: "类型", value: "目录"))
+                items.append(.init(group: gDisk, key: kType, value: L10n.t("props.value.directory", "目录")))
             }
         } else {
-            items.append(.init(group: "磁盘", key: "状态", value: "磁盘上不存在（已删除）"))
+            items.append(.init(group: gDisk, key: kStatus,
+                                value: L10n.t("props.value.missing", "磁盘上不存在（已删除）")))
         }
 
         if fm.fileExists(atPath: absolute) {
             if let data = try? Data(contentsOf: URL(fileURLWithPath: absolute), options: .mappedIfSafe) {
                 if data.contains(0) {
-                    items.append(.init(group: "内容", key: "编码", value: "二进制"))
+                    items.append(.init(group: gContent, key: kEncoding,
+                                value: L10n.t("props.value.binary", "二进制")))
                 } else if let text = String(data: data, encoding: .utf8) {
                     let lineCount = text.isEmpty ? 0 : text.components(separatedBy: "\n").count
-                    items.append(.init(group: "内容", key: "行数", value: "\(lineCount)"))
-                    items.append(.init(group: "内容", key: "字符数", value: "\(text.count)"))
-                    items.append(.init(group: "内容", key: "编码", value: "UTF-8"))
+                    items.append(.init(group: gContent, key: kLines, value: "\(lineCount)"))
+                    items.append(.init(group: gContent, key: kCharacters, value: "\(text.count)"))
+                    items.append(.init(group: gContent, key: kEncoding, value: "UTF-8"))
                 }
             }
         }
@@ -281,11 +307,13 @@ extension GitRepository {
             let staged = entries.filter { $0.2 == "0" }
             if staged.isEmpty, !entries.isEmpty {
                 let stages = Set(entries.map(\.2)).sorted().joined(separator: "/")
-                items.append(.init(group: "git 索引", key: "状态", value: "存在冲突（阶段 \(stages)）"))
-                items.append(.init(group: "git 索引", key: "条目数", value: "\(entries.count) 个（每个阶段一条）"))
+                items.append(.init(group: gIndex, key: kStatus,
+                                value: L10n.t("props.value.conflict", "存在冲突（阶段 %@）", [stages])))
+                items.append(.init(group: gIndex, key: kEntries,
+                                value: L10n.t("props.value.entries", "%d 个（每个阶段一条）", [entries.count])))
             } else if let first = staged.first {
-                items.append(.init(group: "git 索引", key: "模式", value: first.0))
-                items.append(.init(group: "git 索引", key: "对象哈希", value: first.1))
+                items.append(.init(group: gIndex, key: kMode, value: first.0))
+                items.append(.init(group: gIndex, key: kObjectHash, value: first.1))
             }
         }
 
@@ -298,13 +326,14 @@ extension GitRepository {
             let parts = result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
                 .split(separator: "\u{1f}", omittingEmptySubsequences: false).map(String.init)
             if parts.count >= 4 {
-                items.append(.init(group: "最近提交", key: "提交", value: parts[0]))
-                items.append(.init(group: "最近提交", key: "作者", value: parts[1]))
-                items.append(.init(group: "最近提交", key: "时间", value: parts[2]))
-                items.append(.init(group: "最近提交", key: "说明", value: parts[3]))
+                items.append(.init(group: gLastCommit, key: kCommit, value: parts[0]))
+                items.append(.init(group: gLastCommit, key: kAuthor, value: parts[1]))
+                items.append(.init(group: gLastCommit, key: kTime, value: parts[2]))
+                items.append(.init(group: gLastCommit, key: kMessage, value: parts[3]))
             }
         } else {
-            items.append(.init(group: "最近提交", key: "提交", value: "（尚未纳入版本控制）"))
+            items.append(.init(group: gLastCommit, key: kCommit,
+                                value: L10n.t("props.value.notTracked", "（尚未纳入版本控制）")))
         }
 
         // 4) 属性与忽略规则。`check-attr -a` 输出 `<路径>: <属性>: <值>`
@@ -316,12 +345,12 @@ extension GitRepository {
                 let attribute = fields[fields.count - 2]
                 let value = fields[fields.count - 1]
                 guard !attribute.isEmpty, value != "unspecified" else { continue }
-                items.append(.init(group: "属性", key: attribute, value: value))
+                items.append(.init(group: gAttributes, key: attribute, value: value))
             }
         }
         if let result = try? await executor.run(["check-ignore", "-v", "--", path], in: root, timeout: 30),
            result.exitCode == 0, !result.stdoutText.isEmpty {
-            items.append(.init(group: "忽略规则", key: "命中",
+            items.append(.init(group: gIgnore, key: kHits,
                                value: result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
 
@@ -343,7 +372,10 @@ extension GitRepository {
     }
 
     public static func dateText(_ date: Date) -> String {
-        Self.dateFormatter.string(from: date)
+        // DateFormatter 的 locale 决定月份名等；语言切换后要跟着换
+        let formatter = Self.dateFormatter
+        formatter.locale = L10n.locale
+        return formatter.string(from: date)
     }
 
     private static let dateFormatter: DateFormatter = {

@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 某个文件"上一版本"的解析结果。
 public struct FileRevision: Sendable, Equatable {
@@ -19,9 +20,11 @@ public enum FileRevisionError: Error, CustomStringConvertible, Sendable {
     public var description: String {
         switch self {
         case .notTracked(let path):
-            return "「\((path as NSString).lastPathComponent)」尚未提交，没有上一版本可比较。"
+            return L10n.t("worktree.error.notTracked",
+                          "「%@」尚未提交，没有上一版本可比较。",
+                          [(path as NSString).lastPathComponent])
         case .gitFailure(let message):
-            return "读取上一版本失败：\(message)"
+            return L10n.t("worktree.error.readFailed", "读取上一版本失败：%@", [message])
         }
     }
 }
@@ -59,7 +62,7 @@ extension GitRepository {
              "log", "-1", "--format=%H", "--", path],
             in: root, timeout: 30)
         guard log.exitCode == 0 else {
-            throw FileRevisionError.gitFailure(log.stderr.isEmpty ? "git log 失败" : log.stderr)
+            throw FileRevisionError.gitFailure(log.stderr.isEmpty ? L10n.t("worktree.error.logFailed", "git log 失败") : log.stderr)
         }
         let commit = log.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !commit.isEmpty else {
@@ -165,7 +168,7 @@ extension GitRepository {
         let rootPath = root.standardizedFileURL.path
         let target = url.standardizedFileURL.resolvingSymlinksInPath().path
         guard target == rootPath || target.hasPrefix(rootPath + "/") else {
-            throw WorktreeFileError.unsupported(url, "路径超出仓库范围")
+            throw WorktreeFileError.unsupported(url, L10n.t("worktree.error.outsideRoot", "路径超出仓库范围"))
         }
     }
 }

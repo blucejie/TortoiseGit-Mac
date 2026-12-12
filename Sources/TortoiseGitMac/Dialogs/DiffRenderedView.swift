@@ -1,4 +1,5 @@
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// 统一 diff 的渲染视图。
@@ -8,7 +9,7 @@ import TGitKit
 struct DiffRenderedView: View {
     let diff: UnifiedDiff
     var showsFileHeaders = true
-    var emptyText = "没有可显示的差异"
+    var emptyText = L10n.t("log.empty.noDiff", "没有可显示的差异")
 
     @State private var collapsed: Set<String> = []
 
@@ -16,7 +17,7 @@ struct DiffRenderedView: View {
         if diff.files.isEmpty {
             EmptyStateView(text: emptyText,
                            systemImage: "equal.circle",
-                           detail: diff.rawText.isEmpty ? nil : "git 没有输出差异内容")
+                           detail: diff.rawText.isEmpty ? nil : L10n.t("diff.rendered.noOutput", "git 没有输出差异内容"))
         } else {
             // 双向 ScrollView 会把「宽度小于视口」的内容居中显示，纵向 diff 通常很窄，
             // 结果内容会飘在窗口中间。用 GeometryReader 把最小宽度钉到视口宽度并强制左对齐。
@@ -123,7 +124,7 @@ struct DiffRenderedView: View {
         HStack(spacing: 6) {
             Image(systemName: "doc.zipper")
                 .foregroundStyle(.secondary)
-            Text("二进制文件，无法显示逐行差异")
+            Text(L10n.t("diff.rendered.binary", "二进制文件，无法显示逐行差异"))
                 .font(TGType.font(11))
                 .foregroundStyle(.secondary)
         }

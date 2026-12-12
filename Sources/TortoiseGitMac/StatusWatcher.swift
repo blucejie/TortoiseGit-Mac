@@ -224,8 +224,8 @@ final class StatusCoordinator {
                 }
             } catch {
                 await MainActor.run {
-                    self?.log?("扫描失败 \(path)：\(error)", true)
-                    self?.summaries[path] = "扫描失败：\(error)"
+                    self?.log?(L10n.t("scan.failed", "扫描失败 %@：%@", [path, String(describing: error)]), true)
+                    self?.summaries[path] = L10n.t("scan.failedShort", "扫描失败：%@", [String(describing: error)])
                 }
             }
             await MainActor.run {
@@ -256,11 +256,15 @@ final class StatusCoordinator {
             let files = status.fileStates.count
             let dirs = status.directoryStates.count
             let ms = Int(status.duration * 1000)
-            let mode = status.isIncremental ? "增量" : "全量"
-            summaries[rootPath] = "\(files) 文件 + \(dirs) 目录 · \(mode) · git \(ms)ms · 索引 \(url.lastPathComponent)"
-            log?("已刷新区块 \(rootPath)：\(files) 文件、\(dirs) 目录，\(mode) git \(ms)ms", false)
+            let mode = status.isIncremental
+                ? L10n.t("workbench.scan.incremental", "增量")
+                : L10n.t("workbench.scan.full", "全量")
+            summaries[rootPath] = L10n.t("scan.summary", "%d 文件 + %d 目录 · %@ · git %dms · 索引 %@",
+                                          [files, dirs, mode, ms, url.lastPathComponent])
+            log?(L10n.t("scan.refreshed", "已刷新区块 %@：%d 文件、%d 目录，%@ git %dms",
+                       [rootPath, files, dirs, mode, ms]), false)
         } catch {
-            log?("写索引失败 \(rootPath)：\(error)", true)
+            log?(L10n.t("scan.indexWriteFailed", "写索引失败 %@：%@", [rootPath, String(describing: error)]), true)
         }
 
         // 通知扩展：索引换了，请把已知条目的角标重新推一遍。

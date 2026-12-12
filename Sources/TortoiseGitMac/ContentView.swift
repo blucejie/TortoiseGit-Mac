@@ -72,10 +72,16 @@ struct ContentView: View {
     @State private var typeRevision = 0
 
     enum Mode: String, CaseIterable, Identifiable {
-        case workbench = "工作台"
-        case diagnostics = "诊断"
+        case workbench, diagnostics
 
         var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .workbench: return L10n.t("main.tab.workbench", "工作台")
+            case .diagnostics: return L10n.t("main.tab.diagnostics", "诊断")
+            }
+        }
     }
 
     var body: some View {
@@ -111,12 +117,12 @@ struct ContentView: View {
 
             Picker("", selection: $mode) {
                 ForEach(Mode.allCases) { item in
-                    Text(item.rawValue).tag(item)
+                    Text(item.title).tag(item)
                 }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 150)
+            .fixedSize()
 
             Spacer()
 
@@ -124,7 +130,7 @@ struct ContentView: View {
                 Button {
                     model.runSelfCheck()
                 } label: {
-                    Label("自检", systemImage: "stethoscope")
+                    Label(L10n.t("main.selfCheck", "自检"), systemImage: "stethoscope")
                 }
                 .controlSize(.small)
             }
@@ -132,7 +138,7 @@ struct ContentView: View {
             Button {
                 model.refresh()
             } label: {
-                Label("刷新", systemImage: "arrow.clockwise")
+                Label(L10n.t("common.refresh", "刷新"), systemImage: "arrow.clockwise")
             }
             .controlSize(.small)
 
@@ -142,8 +148,8 @@ struct ContentView: View {
                 Image(systemName: "gearshape")
             }
             .buttonStyle(.borderless)
-            .help("设置")
-            .accessibilityLabel("设置")
+            .help(L10n.t("main.settingsTooltip", "设置"))
+            .accessibilityLabel(L10n.t("main.settingsTooltip", "设置"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -173,25 +179,30 @@ struct DiagnosticsBoard: View {
     // MARK: 共享通道
 
     private var channelSection: some View {
-        SectionCard(title: "共享通道（主 App → Finder 扩展）", systemImage: "arrow.left.arrow.right") {
-            InfoRow(label: "落点") {
+        SectionCard(title: L10n.t("diag.channel.title", "共享通道（主 App → Finder 扩展）"),
+                    systemImage: "arrow.left.arrow.right") {
+            InfoRow(label: L10n.t("diag.channel.tier", "落点")) {
                 HStack(spacing: 8) {
                     Text(model.channelTier.rawValue)
                         .font(.callout.monospaced())
-                    StatusPill(text: model.channelWritable ? "可写" : "只读/不可写",
+                    StatusPill(text: model.channelWritable
+                               ? L10n.t("diag.channel.writable", "可写")
+                               : L10n.t("diag.channel.readonly", "只读/不可写"),
                                ok: model.channelWritable)
-                    StatusPill(text: model.extensionVisible ? "扩展可见" : "扩展不可见",
+                    StatusPill(text: model.extensionVisible
+                               ? L10n.t("diag.channel.visible", "扩展可见")
+                               : L10n.t("diag.channel.invisible", "扩展不可见"),
                                ok: model.extensionVisible)
                 }
             }
-            InfoRow(label: "容器路径") {
+            InfoRow(label: L10n.t("diag.channel.path", "容器路径")) {
                 Text(model.channelRootPath)
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
-            InfoRow(label: "说明") {
+            InfoRow(label: L10n.t("diag.channel.hintLabel", "说明")) {
                 Text(channelHint)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -202,50 +213,66 @@ struct DiagnosticsBoard: View {
     private var channelHint: String {
         switch model.channelTier {
         case .appGroup:
-            return "使用 App Group 容器（Team ID 前缀，无需 provisioning profile）。这是首选通道。"
+            return L10n.t("diag.channel.appGroup",
+                          "使用 App Group 容器（Team ID 前缀，无需 provisioning profile）。这是首选通道。")
         case .applicationScripts:
-            return "App Group 不可用，已降级到 Application Scripts：非沙盒 App 可写、沙盒扩展只读。"
+            return L10n.t("diag.channel.applicationScripts",
+                          "App Group 不可用，已降级到 Application Scripts：非沙盒 App 可写、沙盒扩展只读。")
         case .appSupport:
-            return "已降级到私有目录。Finder 扩展读不到这里，角标不会工作——仅保证 App 本身功能完整。"
+            return L10n.t("diag.channel.appSupport",
+                          "已降级到私有目录。Finder 扩展读不到这里，角标不会工作——仅保证 App 本身功能完整。")
         case .none:
-            return "没有可用通道。"
+            return L10n.t("diag.channel.none", "没有可用通道。")
         }
     }
 
     // MARK: Finder 扩展
 
     private var extensionSection: some View {
-        SectionCard(title: "Finder 扩展", systemImage: "folder.badge.gearshape") {
-            InfoRow(label: "状态") {
-                StatusPill(text: model.extensionEnabled ? "已启用" : "未启用", ok: model.extensionEnabled)
+        SectionCard(title: L10n.t("settings.tab.extension", "Finder 扩展"),
+                    systemImage: "folder.badge.gearshape") {
+            InfoRow(label: L10n.t("common.status", "状态")) {
+                StatusPill(text: model.extensionEnabled
+                           ? L10n.t("common.enabled", "已启用")
+                           : L10n.t("common.disabled", "未启用"),
+                           ok: model.extensionEnabled)
             }
-            InfoRow(label: "心跳") {
+            InfoRow(label: L10n.t("diag.ext.heartbeat", "心跳")) {
                 if let beat = model.heartbeat {
                     HStack(spacing: 8) {
-                        StatusPill(text: beat.isFresh() ? "存活" : "已过期", ok: beat.isFresh())
-                        Text("\(String(format: "%.0f", beat.age())) 秒前 · pid \(beat.pid) · 通道 \(beat.tier)")
+                        StatusPill(text: beat.isFresh()
+                                   ? L10n.t("diag.ext.alive", "存活")
+                                   : L10n.t("diag.ext.stale", "已过期"),
+                                   ok: beat.isFresh())
+                        Text(L10n.t("diag.ext.age", "%.0f 秒前 · pid %d · 通道 %@",
+                                    [beat.age(), beat.pid, beat.tier]))
                             .font(.caption.monospaced())
-                        Text("仓库 \(beat.repoCount) · 角标 \(beat.badgeCount) · 密钥 \(beat.hasSigningKey ? "有" : "无") · 自检 \(beat.selfCheckCount) 次")
+                        Text(L10n.t("diag.ext.counts", "仓库 %d · 角标 %d · 密钥 %@ · 自检 %d 次",
+                                    [beat.repoCount, beat.badgeCount,
+                                     beat.hasSigningKey ? L10n.t("common.present", "有")
+                                                        : L10n.t("common.absent", "无"),
+                                     beat.selfCheckCount]))
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("从未写入 —— 扩展进程还没被 Finder 启动过")
+                    Text(L10n.t("diag.ext.never", "从未写入 —— 扩展进程还没被 Finder 启动过"))
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
             }
-            InfoRow(label: "操作") {
+            InfoRow(label: L10n.t("common.actions", "操作")) {
                 HStack(spacing: 8) {
-                    Button("打开扩展管理界面") { model.openExtensionManagement() }
-                    Button("打开系统设置") { model.openExtensionSystemSettings() }
-                    Button("重新检测") { model.refreshExtensionState() }
-                    Button("读心跳") { model.refreshHeartbeat() }
+                    Button(L10n.t("diag.ext.manage", "打开扩展管理界面")) { model.openExtensionManagement() }
+                    Button(L10n.t("diag.ext.systemSettings", "打开系统设置")) { model.openExtensionSystemSettings() }
+                    Button(L10n.t("diag.ext.redetect", "重新检测")) { model.refreshExtensionState() }
+                    Button(L10n.t("diag.ext.readHeartbeat", "读心跳")) { model.refreshHeartbeat() }
                 }
                 .controlSize(.small)
             }
-            InfoRow(label: "提示") {
-                Text("「心跳」能写出来，就等于证明沙盒扩展既被 Finder 加载了、也能读写 App Group。右侧两项若显示为 0，说明扩展读不到共享通道。")
+            InfoRow(label: L10n.t("common.hint", "提示")) {
+                Text(L10n.t("diag.ext.hint",
+                            "「心跳」能写出来，就等于证明沙盒扩展既被 Finder 加载了、也能读写 App Group。右侧两项若显示为 0，说明扩展读不到共享通道。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -255,9 +282,10 @@ struct DiagnosticsBoard: View {
     // MARK: 仓库
 
     private var repoSection: some View {
-        SectionCard(title: "监控仓库（决定 Finder 里哪些目录有角标）", systemImage: "externaldrive.badge.checkmark") {
+        SectionCard(title: L10n.t("diag.repo.title", "监控仓库（决定 Finder 里哪些目录有角标）"),
+                    systemImage: "externaldrive.badge.checkmark") {
             if model.repos.isEmpty {
-                Text("还没有注册任何仓库。Finder 只会对已注册仓库显示角标和右键菜单。")
+                Text(L10n.t("diag.repo.empty", "还没有注册任何仓库。Finder 只会对已注册仓库显示角标和右键菜单。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -278,7 +306,7 @@ struct DiagnosticsBoard: View {
                                     .foregroundStyle(.tertiary)
                                     .lineLimit(1)
                             }
-                            Button("移除") { model.removeRepo(repo) }
+                            Button(L10n.t("common.remove", "移除")) { model.removeRepo(repo) }
                                 .buttonStyle(.link)
                                 .font(.caption)
                         }
@@ -289,17 +317,17 @@ struct DiagnosticsBoard: View {
                 Button {
                     model.prepareDemo()
                 } label: {
-                    Label("准备演示目录", systemImage: "wand.and.stars")
+                    Label(L10n.t("diag.repo.prepareDemo", "准备演示目录"), systemImage: "wand.and.stars")
                 }
                 Button {
                     model.addRepository()
                 } label: {
-                    Label("添加目录…", systemImage: "plus")
+                    Label(L10n.t("onboarding.step2.button", "添加目录…"), systemImage: "plus")
                 }
                 Button {
                     NSWorkspace.shared.open(model.demoDirectory)
                 } label: {
-                    Label("在 Finder 中打开演示目录", systemImage: "finder")
+                    Label(L10n.t("diag.repo.revealDemo", "在 Finder 中打开演示目录"), systemImage: "finder")
                 }
                 .disabled(!FileManager.default.fileExists(atPath: model.demoDirectory.path))
             }
@@ -310,8 +338,8 @@ struct DiagnosticsBoard: View {
     // MARK: git
 
     private var gitSection: some View {
-        SectionCard(title: "git 运行时", systemImage: "terminal") {
-            InfoRow(label: "可执行文件") {
+        SectionCard(title: L10n.t("diag.git.title", "git 运行时"), systemImage: "terminal") {
+            InfoRow(label: L10n.t("diag.git.executable", "可执行文件")) {
                 Text(model.gitSummary)
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
@@ -331,9 +359,9 @@ private struct LogSection: View {
     @ObservedObject var logs = AppModel.shared.logs
 
     var body: some View {
-        SectionCard(title: "事件日志", systemImage: "list.bullet.rectangle") {
+        SectionCard(title: L10n.t("diag.log.title", "事件日志"), systemImage: "list.bullet.rectangle") {
             if logs.lines.isEmpty {
-                Text("暂无事件")
+                Text(L10n.t("diag.log.empty", "暂无事件"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {

@@ -25,7 +25,7 @@ final class ExportSession: DialogSession {
             let tags = try await repository.tagsDetailed()
             refs = branches.map(\.name) + tags.map(\.name)
         } catch {
-            notice = Message(text: "读取引用失败", detail: (error as? GitError)?.description ?? "\(error)", isError: true)
+            notice = Message(text: L10n.t("export.error.loadRefs", "读取引用失败"), detail: (error as? GitError)?.description ?? "\(error)", isError: true)
         }
         isLoading = false
     }
@@ -33,18 +33,18 @@ final class ExportSession: DialogSession {
     func export(to destination: URL) async {
         let revision = revision.trimmingCharacters(in: .whitespaces)
         guard !revision.isEmpty else {
-            notice = Message(text: "请填写要导出的版本", isError: true)
+            notice = Message(text: L10n.t("export.error.revisionRequired", "请填写要导出的版本"), isError: true)
             return
         }
-        let ok = await perform("导出 \(revision) 为 \(format.label)") {
+        let ok = await perform(L10n.t("export.action.export", "导出 %@ 为 %@", [revision, format.label])) {
             let result = try await self.repository.exportArchive(revision: revision, to: destination, format: self.format)
             let output = result.stdoutText + result.stderr
             if result.exitCode != 0 { throw GitError.nonZeroExit(result.exitCode, output) }
             let size = (try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber)?.intValue ?? 0
-            return "已写入 \(GitRepository.byteText(Int64(size)))\n\(destination.path)"
+            return L10n.t("export.notice.written", "已写入 %@\n%@", [GitRepository.byteText(Int64(size)), destination.path])
         }
         if ok {
-            succeed("导出完成", detail: destination.path)
+            succeed(L10n.t("export.notice.done", "导出完成"), detail: destination.path)
             revealInFinder(destination.path)
         }
     }
@@ -55,20 +55,20 @@ struct ExportView: View {
 
     var body: some View {
         DialogScaffold(icon: "square.and.arrow.up",
-                       title: "导出 — \(session.root.lastPathComponent)",
-                       subtitle: "把某个版本的完整文件树打包") {
+                       title: L10n.t("export.title", "导出 — %@", [session.root.lastPathComponent]),
+                       subtitle: L10n.t("export.subtitle", "把某个版本的完整文件树打包")) {
             VStack(alignment: .leading, spacing: 12) {
                 if let notice = session.notice {
                     DialogNoticeBar(level: notice.isError ? .failure : .success,
                                     text: notice.text, detail: notice.detail,
                                     onDismiss: { session.clearNotice() })
                 }
-                FormRow(label: "版本") {
+                FormRow(label: L10n.t("export.field.revision", "版本")) {
                     HStack(spacing: 6) {
-                        TextField("分支、标签或提交号", text: $session.revision)
+                        TextField(L10n.t("export.field.revisionPlaceholder", "分支、标签或提交号"), text: $session.revision)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 220)
-                        Menu("选择") {
+                        Menu(L10n.t("export.menu.choose", "选择")) {
                             Button("HEAD") { session.revision = "HEAD" }
                             Divider()
                             ForEach(session.refs, id: \.self) { ref in
@@ -79,16 +79,16 @@ struct ExportView: View {
                         .frame(width: 60)
                     }
                 }
-                FormRow(label: "格式") {
+                FormRow(label: L10n.t("export.field.format", "格式")) {
                     Picker("", selection: $session.format) {
-                        Text("ZIP 压缩包").tag(GitRepository.ExportFormat.zip)
-                        Text("TAR 归档").tag(GitRepository.ExportFormat.tar)
+                        Text(L10n.t("export.format.zip", "ZIP 压缩包")).tag(GitRepository.ExportFormat.zip)
+                        Text(L10n.t("export.format.tar", "TAR 归档")).tag(GitRepository.ExportFormat.tar)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .frame(width: 220)
                 }
-                Text("导出的是该版本里被 git 跟踪的文件，未提交的改动不会包含在内。")
+                Text(L10n.t("export.hint", "导出的是该版本里被 git 跟踪的文件，未提交的改动不会包含在内。"))
                     .font(TGType.font(10))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 100)
@@ -103,10 +103,10 @@ struct ExportView: View {
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
             Spacer()
-            Button("导出…") { chooseDestination() }
+            Button(L10n.t("export.action.exportDot", "导出…")) { chooseDestination() }
                 .keyboardShortcut(.defaultAction)
                 .disabled(session.busy)
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 640, minHeight: 380)
@@ -124,7 +124,7 @@ struct ExportView: View {
         let label = isHash ? String(revision.prefix(8))
                            : revision.replacingOccurrences(of: "/", with: "-")
         panel.nameFieldStringValue = "\(session.root.lastPathComponent)-\(label).\(suffix)"
-        panel.prompt = "导出"
+        panel.prompt = L10n.t("verb.export", "导出")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { await session.export(to: url) }
     }

@@ -39,15 +39,15 @@ enum BadgeImageCache {
     /// Finder 用作无障碍提示文本，必须本地化。
     static func label(for state: OverlayState) -> String {
         switch state {
-        case .normal: return "正常"
-        case .modified: return "已修改"
-        case .added: return "已添加到索引"
-        case .deleted: return "已删除"
-        case .conflicted: return "冲突"
-        case .unversioned: return "未跟踪"
-        case .ignored: return "已忽略"
-        case .readOnly: return "只读"
-        case .external: return "子模块已变更"
+        case .normal: return L10n.t("badge.state.normal", "正常")
+        case .modified: return L10n.t("badge.state.modified", "已修改")
+        case .added: return L10n.t("badge.state.added", "已添加到索引")
+        case .deleted: return L10n.t("badge.state.deleted", "已删除")
+        case .conflicted: return L10n.t("badge.state.conflicted", "冲突")
+        case .unversioned: return L10n.t("badge.state.unversioned", "未跟踪")
+        case .ignored: return L10n.t("badge.state.ignored", "已忽略")
+        case .readOnly: return L10n.t("badge.state.readOnly", "只读")
+        case .external: return L10n.t("badge.state.external", "子模块已变更")
         }
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import TGitCore
 import TGitKit
 
 /// 单行 / 双行文本输入弹窗。
@@ -13,13 +14,13 @@ enum InputPrompt {
                      message: String,
                      placeholder: String,
                      initial: String = "",
-                     confirm: String = "确定",
+                     confirm: String = L10n.t("common.ok", "确定"),
                      validate: ((String) -> String?)? = nil) -> String? {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: confirm)
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L10n.t("common.cancel", "取消"))
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 22))
         field.placeholderString = placeholder
@@ -36,7 +37,7 @@ enum InputPrompt {
                 continue
             }
             guard !value.isEmpty else {
-                alert.informativeText = "不能为空"
+                alert.informativeText = L10n.t("prompt.required", "不能为空")
                 continue
             }
             return value
@@ -50,12 +51,12 @@ enum InputPrompt {
     static func multiline(title: String,
                           message: String,
                           initial: String,
-                          confirm: String = "确定") -> String? {
+                          confirm: String = L10n.t("common.ok", "确定")) -> String? {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: confirm)
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L10n.t("common.cancel", "取消"))
 
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 380, height: 110))
         scroll.hasVerticalScroller = true
@@ -77,7 +78,7 @@ enum InputPrompt {
             guard alert.runModal() == .alertFirstButtonReturn else { return nil }
             let value = textView.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty else {
-                alert.informativeText = "提交信息不能为空"
+                alert.informativeText = L10n.t("prompt.commitMessageRequired", "提交信息不能为空")
                 continue
             }
             return value
@@ -89,13 +90,13 @@ enum InputPrompt {
                             message: String,
                             namePlaceholder: String,
                             notePlaceholder: String,
-                            confirm: String = "确定",
+                            confirm: String = L10n.t("common.ok", "确定"),
                             validate: ((String) -> String?)? = nil) -> (name: String, note: String)? {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: confirm)
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L10n.t("common.cancel", "取消"))
 
         let nameField = NSTextField(frame: NSRect(x: 0, y: 26, width: 300, height: 22))
         nameField.placeholderString = namePlaceholder
@@ -116,7 +117,7 @@ enum InputPrompt {
                 continue
             }
             guard !name.isEmpty else {
-                alert.informativeText = "名字不能为空"
+                alert.informativeText = L10n.t("prompt.nameRequired", "名字不能为空")
                 continue
             }
             return (name, noteField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -128,14 +129,14 @@ enum InputPrompt {
 /// 不追求复刻 `git check-ref-format` 的全部规则，只拦那些 git 会拒绝、且用户能看懂的。
 enum RefNameRules {
     static func complaint(for name: String) -> String? {
-        if name.isEmpty { return "名字不能为空" }
-        if name.contains(" ") { return "名字里不能有空格" }
-        if name.hasPrefix("-") { return "名字不能以 - 开头" }
-        if name.hasPrefix("/") || name.hasSuffix("/") { return "名字不能以 / 开头或结尾" }
-        if name.contains("..") { return "名字里不能出现 .." }
+        if name.isEmpty { return L10n.t("prompt.nameRequired", "名字不能为空") }
+        if name.contains(" ") { return L10n.t("refName.noSpaces", "名字里不能有空格") }
+        if name.hasPrefix("-") { return L10n.t("refName.leadingDash", "名字不能以 - 开头") }
+        if name.hasPrefix("/") || name.hasSuffix("/") { return L10n.t("refName.slashEdge", "名字不能以 / 开头或结尾") }
+        if name.contains("..") { return L10n.t("refName.doubleDot", "名字里不能出现 ..") }
         let forbidden = CharacterSet(charactersIn: "~^:?*[\\")
         if name.rangeOfCharacter(from: forbidden) != nil {
-            return "名字里不能包含 ~ ^ : ? * [ \\ 这些字符"
+            return L10n.t("refName.forbidden", "名字里不能包含 ~ ^ : ? * [ \\ 这些字符")
         }
         return nil
     }
@@ -150,19 +151,19 @@ enum CommitPrompt {
     static func createBranch(at commit: CommitEntry,
                              apply: @escaping (_ name: String, _ checkout: Bool) -> Void) {
         guard let name = InputPrompt.text(
-            title: "在 \(commit.shortHash) 上创建分支",
-            message: "起点就是这个提交本身（\(commit.subject)）。",
-            placeholder: "新分支名",
-            confirm: "创建",
+            title: L10n.t("commitPrompt.branchOn", "在 %@ 上创建分支", [commit.shortHash]),
+            message: L10n.t("commitPrompt.branchOnMessage", "起点就是这个提交本身（%@）。", [commit.subject]),
+            placeholder: L10n.t("commitPrompt.newBranchPlaceholder", "新分支名"),
+            confirm: L10n.t("common.create", "创建"),
             validate: RefNameRules.complaint(for:)
         ) else { return }
 
         let alert = NSAlert()
-        alert.messageText = "创建后要切换过去吗？"
-        alert.informativeText = "不切换的话，当前分支和暂存区都不动。"
-        alert.addButton(withTitle: "创建并切换")
-        alert.addButton(withTitle: "只创建")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L10n.t("commitPrompt.checkoutQuestion", "创建后要切换过去吗？")
+        alert.informativeText = L10n.t("commitPrompt.checkoutMessage", "不切换的话，当前分支和暂存区都不动。")
+        alert.addButton(withTitle: L10n.t("commitPrompt.createAndCheckout", "创建并切换"))
+        alert.addButton(withTitle: L10n.t("commitPrompt.createOnly", "只创建"))
+        alert.addButton(withTitle: L10n.t("common.cancel", "取消"))
         let response = alert.runModal()
         guard response != .alertThirdButtonReturn else { return }
         apply(name, response == .alertFirstButtonReturn)
@@ -172,11 +173,11 @@ enum CommitPrompt {
     static func createTag(at commit: CommitEntry,
                           apply: @escaping (_ name: String, _ message: String?) -> Void) {
         guard let input = InputPrompt.nameAndNote(
-            title: "在 \(commit.shortHash) 上打标签",
-            message: "说明留空 = 轻量标签；填了说明 = 附注标签（会记录创建者与时间）。",
-            namePlaceholder: "标签名，例如 v1.2.0",
-            notePlaceholder: "说明（可留空）",
-            confirm: "创建",
+            title: L10n.t("commitPrompt.tagOn", "在 %@ 上打标签", [commit.shortHash]),
+            message: L10n.t("commitPrompt.tagOnMessage", "说明留空 = 轻量标签；填了说明 = 附注标签（会记录创建者与时间）。"),
+            namePlaceholder: L10n.t("commitPrompt.tagNamePlaceholder", "标签名，例如 v1.2.0"),
+            notePlaceholder: L10n.t("commitPrompt.tagNotePlaceholder", "说明（可留空）"),
+            confirm: L10n.t("common.create", "创建"),
             validate: RefNameRules.complaint(for:)
         ) else { return }
         apply(input.name, input.note.isEmpty ? nil : input.note)

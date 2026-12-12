@@ -1,4 +1,5 @@
 import CoreFoundation
+import TGitCore
 import CryptoKit
 import Foundation
 
@@ -150,19 +151,26 @@ public enum WorktreeFileError: Error, CustomStringConvertible, Sendable {
     public var description: String {
         switch self {
         case .binary(let url):
-            return "「\(url.lastPathComponent)」是二进制文件，无法进行行编辑。"
+            return L10n.t("worktree.error.binary", "「%@」是二进制文件，无法进行行编辑。",
+                          [url.lastPathComponent])
         case .tooLarge(let url, let limit):
-            return "「\(url.lastPathComponent)」超过 \(limit / 1024 / 1024) MB，已禁用编辑。"
+            return L10n.t("worktree.error.tooLarge", "「%@」超过 %d MB，已禁用编辑。",
+                          [url.lastPathComponent, limit / 1024 / 1024])
         case .unreadable(let url, let reason):
-            return "读取「\(url.lastPathComponent)」失败：\(reason)"
+            return L10n.t("worktree.error.unreadable", "读取「%@」失败：%@",
+                          [url.lastPathComponent, reason])
         case .encodingUnsupported(let url):
-            return "「\(url.lastPathComponent)」的文字编码无法安全还原，已禁用编辑。"
+            return L10n.t("worktree.error.encoding",
+                          "「%@」的文字编码无法安全还原，已禁用编辑。", [url.lastPathComponent])
         case .externallyModified(let url):
-            return "「\(url.lastPathComponent)」已被其他程序修改。"
+            return L10n.t("worktree.error.externallyModified", "「%@」已被其他程序修改。",
+                          [url.lastPathComponent])
         case .unsupported(let url, let reason):
-            return "「\(url.lastPathComponent)」不支持编辑：\(reason)"
+            return L10n.t("worktree.error.unsupported", "「%@」不支持编辑：%@",
+                          [url.lastPathComponent, reason])
         case .writeFailed(let url, let reason):
-            return "保存「\(url.lastPathComponent)」失败：\(reason)"
+            return L10n.t("worktree.error.writeFailed", "保存「%@」失败：%@",
+                          [url.lastPathComponent, reason])
         }
     }
 }
@@ -198,10 +206,10 @@ public enum WorktreeFileCodec {
         }
 
         if values.isSymbolicLink == true {
-            throw WorktreeFileError.unsupported(url, "符号链接")
+            throw WorktreeFileError.unsupported(url, L10n.t("worktree.error.symlink", "符号链接"))
         }
         if values.isRegularFile == false {
-            throw WorktreeFileError.unsupported(url, "不是普通文件")
+            throw WorktreeFileError.unsupported(url, L10n.t("worktree.error.notRegularFile", "不是普通文件"))
         }
         let size = values.fileSize ?? 0
         if size > maxBytes {

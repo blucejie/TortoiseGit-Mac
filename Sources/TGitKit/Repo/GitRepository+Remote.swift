@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 // MARK: - 远程仓库管理
 
@@ -98,13 +99,13 @@ extension GitRepository {
     static func validateRemoteName(_ name: String) throws {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
-            throw RemoteEditError("远程名字不能为空")
+            throw RemoteEditError(L10n.t("remote.error.emptyName", "远程名字不能为空"))
         }
         if trimmed.contains(where: { $0.isWhitespace }) {
-            throw RemoteEditError("远程名字里不能有空格")
+            throw RemoteEditError(L10n.t("remote.error.space", "远程名字里不能有空格"))
         }
         if trimmed.hasPrefix("-") || trimmed.contains("..") {
-            throw RemoteEditError("远程名字不能以 - 开头或包含 ..")
+            throw RemoteEditError(L10n.t("remote.error.leadingDash", "远程名字不能以 - 开头或包含 .."))
         }
     }
 
@@ -112,7 +113,7 @@ extension GitRepository {
     public func addRemote(name: String, url: String) async throws -> GitResult {
         try Self.validateRemoteName(name)
         let cleanURL = url.trimmingCharacters(in: .whitespaces)
-        guard !cleanURL.isEmpty else { throw RemoteEditError("URL 不能为空") }
+        guard !cleanURL.isEmpty else { throw RemoteEditError(L10n.t("remote.error.emptyURL", "URL 不能为空")) }
         return try await executor.run(["remote", "add", name, cleanURL], in: root, timeout: 15)
     }
 
@@ -120,7 +121,7 @@ extension GitRepository {
     @discardableResult
     public func setRemoteURL(name: String, url: String) async throws -> GitResult {
         let cleanURL = url.trimmingCharacters(in: .whitespaces)
-        guard !cleanURL.isEmpty else { throw RemoteEditError("URL 不能为空") }
+        guard !cleanURL.isEmpty else { throw RemoteEditError(L10n.t("remote.error.emptyURL", "URL 不能为空")) }
         let fetchResult = try await executor.run(
             ["remote", "set-url", name, cleanURL], in: root, timeout: 15)
         guard fetchResult.exitCode == 0 else { return fetchResult }

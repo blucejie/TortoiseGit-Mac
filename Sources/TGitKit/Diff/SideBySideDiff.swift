@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// side-by-side 双栏差异模型。在 `UnifiedDiff` 之上构建：
 /// 把 hunk 内的删除/新增行按位置配对成一行双格，供 TortoiseGitMerge 式视图渲染。
@@ -127,7 +128,7 @@ public struct FileSideBySide: Sendable, Identifiable {
         if rows.count > SideBySideDiff.maxRows {
             var truncated = Array(rows.prefix(SideBySideDiff.maxRows))
             truncated.append(DiffRow(kind: .marker, left: nil, right: nil,
-                                     header: "内容过长，仅显示前 \(SideBySideDiff.maxRows) 行",
+                                     header: L10n.t("diff.truncated", "内容过长，仅显示前 %d 行", [SideBySideDiff.maxRows]),
                                      hunkID: "truncated", changeGroup: nil,
                                      rowID: "\(file.id)-truncated"))
             self.rows = truncated

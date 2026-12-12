@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 补丁、导出、克隆、初始化这类「不依附于某个已打开仓库」的操作。
 ///
@@ -54,7 +55,7 @@ public actor GitWorkspace {
         if threeWay { args.append("--3way") }
         args.append(file.path)
         let result = try await executor.run(args, in: directory, timeout: 120)
-        return (result.exitCode == 0, result.exitCode == 0 ? "补丁可以应用。" : result.stderr)
+        return (result.exitCode == 0, result.exitCode == 0 ? L10n.t("patch.check.applicable", "补丁可以应用。") : result.stderr)
     }
 
     public func applyPatch(_ file: URL, in directory: URL, threeWay: Bool = false, statsOnly: Bool = false) async throws -> GitResult {
@@ -136,7 +137,10 @@ extension GitRepository {
 
     public enum ExportFormat: String, Sendable {
         case zip, tar
-        public var label: String { self == .zip ? "ZIP 压缩包" : "TAR 归档" }
+        public var label: String {
+            self == .zip ? L10n.t("patch.export.zip", "ZIP 压缩包")
+                         : L10n.t("patch.export.tar", "TAR 归档")
+        }
     }
 
     // MARK: - 忽略

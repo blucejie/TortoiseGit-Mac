@@ -8,7 +8,11 @@ final class RebaseSession: DialogSession {
     enum Mode: String, CaseIterable, Identifiable {
         case plain, interactive
         var id: String { rawValue }
-        var label: String { self == .plain ? "普通变基" : "交互式变基" }
+        var label: String {
+            self == .plain
+                ? L10n.t("rebase.mode.plain", "普通变基")
+                : L10n.t("rebase.mode.interactive", "交互式变基")
+        }
     }
 
     let root: URL
@@ -19,7 +23,7 @@ final class RebaseSession: DialogSession {
     @Published var base = ""
     @Published private(set) var steps: [RebaseStep] = []
     @Published var mode: Mode = .plain
-    @Published private(set) var operation: String?
+    @Published private(set) var operation: GitOperation?
     @Published private(set) var isLoading = false
     @Published private(set) var commitCount = 0
 
@@ -32,7 +36,7 @@ final class RebaseSession: DialogSession {
 
     func load() async {
         isLoading = true
-        current = await repository.currentBranch() ?? "（分离 HEAD）"
+        current = await repository.currentBranch() ?? L10n.t("common.detachedHead", "（分离 HEAD）")
         operation = await repository.operationInProgress()
         do {
             let branches = try await repository.branchesDetailed()
@@ -45,7 +49,7 @@ final class RebaseSession: DialogSession {
             }
             await loadSteps()
         } catch {
-            notice = Message(text: "读取仓库状态失败", detail: (error as? GitError)?.description ?? "\(error)", isError: true)
+            notice = Message(text: L10n.t("rebase.error.loadFailed", "读取仓库状态失败"), detail: (error as? GitError)?.description ?? "\(error)", isError: true)
         }
         isLoading = false
     }
@@ -59,7 +63,7 @@ final class RebaseSession: DialogSession {
 
     func run() async {
         if mode == .plain {
-            let ok = await perform("把 \(current) 变基到 \(base)") {
+            let ok = await perform(L10n.t("rebase.action.rebase", "把 %@ 变基到 %@", [current, base])) {
                 let result = try await self.repository.rebase(onto: self.base)
                 let output = result.stdoutText + result.stderr
                 if result.exitCode != 0 { throw GitError.nonZeroExit(result.exitCode, output) }
@@ -68,10 +72,10 @@ final class RebaseSession: DialogSession {
             await finish(ok: ok)
         } else {
             guard steps.contains(where: { $0.action != .drop }) else {
-                notice = Message(text: "至少要保留一个提交", isError: true)
+                notice = Message(text: L10n.t("rebase.error.needCommit", "至少要保留一个提交"), isError: true)
                 return
             }
-            let ok = await perform("交互式变基（\(steps.count) 个提交）") {
+            let ok = await perform(L10n.t("rebase.action.interactive", "交互式变基（%d 个提交）", [steps.count])) {
                 let result = try await self.repository.interactiveRebase(base: self.base, steps: self.steps)
                 let output = result.stdoutText + result.stderr
                 if result.exitCode != 0 { throw GitError.nonZeroExit(result.exitCode, output) }
@@ -84,39 +88,39 @@ final class RebaseSession: DialogSession {
     private func finish(ok: Bool) async {
         operation = await repository.operationInProgress()
         commitCount = 0
-        if ok { succeed("变基完成") }
+        if ok { succeed(L10n.t("rebase.notice.done", "变基完成")) }
     }
 
     func continueRebase() async {
-        let ok = await perform("继续变基") {
+        let ok = await perform(L10n.t("rebase.action.continue", "继续变基")) {
             let result = try await self.repository.rebaseContinue()
             let output = result.stdoutText + result.stderr
             if result.exitCode != 0 { throw GitError.nonZeroExit(result.exitCode, output) }
             return output
         }
         operation = await repository.operationInProgress()
-        if ok { succeed("变基已继续并完成") }
+        if ok { succeed(L10n.t("rebase.notice.continued", "变基已继续并完成")) }
     }
 
     func abort() async {
-        let ok = await perform("中止变基") {
+        let ok = await perform(L10n.t("rebase.action.abort", "中止变基")) {
             let result = try await self.repository.rebaseAbort()
             guard result.exitCode == 0 else { throw GitError.nonZeroExit(result.exitCode, result.stderr) }
             return result.stderr
         }
         operation = await repository.operationInProgress()
-        if ok { succeed("已中止变基") }
+        if ok { succeed(L10n.t("rebase.notice.aborted", "已中止变基")) }
     }
 
     func skip() async {
-        let ok = await perform("跳过当前提交") {
+        let ok = await perform(L10n.t("rebase.action.skip", "跳过当前提交")) {
             let result = try await self.repository.rebaseSkip()
             let output = result.stdoutText + result.stderr
             if result.exitCode != 0 { throw GitError.nonZeroExit(result.exitCode, output) }
             return output
         }
         operation = await repository.operationInProgress()
-        if ok { succeed("已跳过") }
+        if ok { succeed(L10n.t("rebase.notice.skipped", "已跳过")) }
     }
 
     func move(_ step: RebaseStep, offset: Int) {
@@ -145,8 +149,12 @@ struct RebaseView: View {
 
     var body: some View {
         DialogScaffold(icon: "arrow.triangle.branch",
-                       title: "变基 — \(session.current)",
-                       subtitle: session.operation.map { "当前处于\($0)中断状态" } ?? "\(session.commitCount) 个提交将被重放") {
+                       title: L10n.t("rebase.title", "变基 — %@", [session.current]),
+                       subtitle: session.operation.map {
+                           L10n.t("rebase.subtitle.interrupted", "当前处于%@中断状态",
+                                  [$0.displayName])
+                       } ?? L10n.t("rebase.subtitle.pending", "%d 个提交将被重放",
+                                   [session.commitCount])) {
             VStack(alignment: .leading, spacing: 0) {
                 if let notice = session.notice {
                     DialogNoticeBar(level: notice.isError ? .failure : .success,
@@ -164,17 +172,17 @@ struct RebaseView: View {
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
             Spacer()
-            if session.operation == "变基" {
-                Button("跳过") { Task { await session.skip() } }
-                Button("中止变基") { Task { await session.abort() } }
-                Button("继续") { Task { await session.continueRebase() } }
+            if session.operation == .rebase {
+                Button(L10n.t("rebase.button.skip", "跳过")) { Task { await session.skip() } }
+                Button(L10n.t("rebase.action.abort", "中止变基")) { Task { await session.abort() } }
+                Button(L10n.t("rebase.button.continue", "继续")) { Task { await session.continueRebase() } }
                     .keyboardShortcut(.defaultAction)
             } else {
-                Button("开始变基") { Task { await session.run() } }
+                Button(L10n.t("rebase.button.start", "开始变基")) { Task { await session.run() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!session.canRun)
             }
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 820, minHeight: 600)
@@ -186,11 +194,11 @@ struct RebaseView: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 8) {
-            FormRow(label: "变基到") {
+            FormRow(label: L10n.t("rebase.label.onto", "变基到")) {
                 HStack(spacing: 6) {
                     Picker("", selection: $session.base) {
                         if session.candidatesRefs.isEmpty {
-                            Text("没有其他分支").tag("")
+                            Text(L10n.t("rebase.empty.noRefs", "没有其他分支")).tag("")
                         }
                         ForEach(session.candidatesRefs, id: \.self) { name in
                             Text(name).tag(name)
@@ -201,7 +209,7 @@ struct RebaseView: View {
                     if session.isLoading { ProgressView().controlSize(.small) }
                 }
             }
-            FormRow(label: "模式") {
+            FormRow(label: L10n.t("rebase.label.mode", "模式")) {
                 Picker("", selection: $session.mode) {
                     ForEach(RebaseSession.Mode.allCases) { mode in
                         Text(mode.label).tag(mode)
@@ -216,7 +224,7 @@ struct RebaseView: View {
                     Image(systemName: "info.circle")
                         .font(TGType.font(9.5))
                         .foregroundStyle(.secondary)
-                    Text("从旧到新排列。压缩会把提交并入上一条，丢弃会彻底不重放它。")
+                    Text(L10n.t("rebase.hint.order", "从旧到新排列。压缩会把提交并入上一条，丢弃会彻底不重放它。"))
                         .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                 }
@@ -229,12 +237,13 @@ struct RebaseView: View {
     private var explanation: some View {
         VStack(alignment: .leading, spacing: 8) {
             if session.commitCount == 0 {
-                EmptyHint(icon: "checkmark.circle", text: "没有需要变基的提交",
-                          detail: "\(session.current) 已经在 \(session.base) 之上了")
+                EmptyHint(icon: "checkmark.circle", text: L10n.t("rebase.empty.none", "没有需要变基的提交"),
+                          detail: L10n.t("rebase.empty.noneDetail", "%@ 已经在 %@ 之上了", [session.current, session.base]))
             } else {
-                Text("把 \(session.current) 上的 \(session.commitCount) 个提交重新播放到 \(session.base) 之上。")
+                Text(L10n.t("rebase.explain.replay", "把 %@ 上的 %d 个提交重新播放到 %@ 之上。",
+                              [session.current, session.commitCount, session.base]))
                     .font(TGType.font(11.5))
-                Text("变基会改写提交历史。如果这些提交已经推送到远程，其他人拉取时会遇到麻烦——除非这个分支只有你一个人在用，否则优先用「合并」。")
+                Text(L10n.t("rebase.explain.rewrite", "变基会改写提交历史。如果这些提交已经推送到远程，其他人拉取时会遇到麻烦——除非这个分支只有你一个人在用，否则优先用「合并」。"))
                     .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -273,7 +282,7 @@ struct RebaseView: View {
                             .frame(width: 62, alignment: .leading)
 
                         if step.action == .reword {
-                            TextField("新的提交信息", text: Binding(
+                            TextField(L10n.t("rebase.placeholder.newMessage", "新的提交信息"), text: Binding(
                                 get: { step.newMessage },
                                 set: { session.setMessage($0, for: step) }
                             ))
@@ -294,8 +303,8 @@ struct RebaseView: View {
                             Image(systemName: "chevron.up").font(TGType.font(8))
                         }
                         .buttonStyle(.plain)
-                        .help("上移一行")
-                        .accessibilityLabel("上移")
+                        .help(L10n.t("rebase.help.moveUp", "上移一行"))
+                        .accessibilityLabel(L10n.t("rebase.a11y.moveUp", "上移"))
                         .disabled(index == 0)
                         Button {
                             session.move(step, offset: 1)
@@ -304,8 +313,8 @@ struct RebaseView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(index == session.steps.count - 1)
-                        .help("下移一行")
-                        .accessibilityLabel("下移")
+                        .help(L10n.t("rebase.help.moveDown", "下移一行"))
+                        .accessibilityLabel(L10n.t("rebase.a11y.moveDown", "下移"))
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 3)

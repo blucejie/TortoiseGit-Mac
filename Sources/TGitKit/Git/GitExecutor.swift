@@ -22,10 +22,11 @@ public enum GitError: Error, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .gitNotFound: return "找不到 git 可执行文件。请在设置里指定路径。"
-        case .launchFailed(let why): return "启动 git 失败：\(why)"
-        case .timedOut(let seconds): return "git 执行超时（\(Int(seconds)) 秒）"
-        case .nonZeroExit(let code, let stderr): return "git 退出码 \(code)：\(stderr)"
+        case .gitNotFound: return L10n.t("git.error.notFound", "找不到 git 可执行文件。请在设置里指定路径。")
+        case .launchFailed(let why): return L10n.t("git.error.launch", "启动 git 失败：%@", [why])
+        case .timedOut(let seconds): return L10n.t("git.error.timeout", "git 执行超时（%d 秒）", [Int(seconds)])
+        case .nonZeroExit(let code, let stderr):
+            return L10n.t("git.error.exitCode", "git 退出码 %d：%@", [code, stderr])
         }
     }
 }

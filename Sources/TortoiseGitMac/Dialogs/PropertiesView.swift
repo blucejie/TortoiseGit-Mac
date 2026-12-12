@@ -53,7 +53,7 @@ struct PropertiesView: View {
 
     var body: some View {
         DialogScaffold(icon: "info.circle",
-                       title: "属性 — \(session.title)",
+                       title: L10n.t("properties.title", "属性 — %@", [session.title]),
                        subtitle: session.path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -69,11 +69,11 @@ struct PropertiesView: View {
         } footer: {
             if session.isLoading { ProgressView().controlSize(.small) }
             Spacer()
-            Button("在 Finder 中显示") {
+            Button(L10n.t("workbench.reveal.context", "在 Finder 中显示")) {
                 NSWorkspace.shared.selectFile(session.absolutePath, inFileViewerRootedAtPath: session.root.path)
             }
-            Button("复制全部") { session.copyAll() }
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("properties.copyAll", "复制全部")) { session.copyAll() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 560, minHeight: 480)

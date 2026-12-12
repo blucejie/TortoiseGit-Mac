@@ -26,7 +26,7 @@ final class RepoBrowserSession: ObservableObject {
     }
 
     var breadcrumbs: [(title: String, path: String)] {
-        var result: [(String, String)] = [("仓库根", "")]
+        var result: [(String, String)] = [(L10n.t("repoBrowser.path.root", "仓库根"), "")]
         guard !path.isEmpty else { return result }
         var accumulated: [String] = []
         for component in path.split(separator: "/") {
@@ -88,7 +88,7 @@ final class RepoBrowserSession: ObservableObject {
         previewTruncated = false
         guard !entry.isDirectory else { return }
         if entry.isSubmodule {
-            preview = "子模块（提交 \(entry.objectHash.prefix(8))）\n内容在子模块自己的仓库里。"
+            preview = L10n.t("repoBrowser.preview.submodule", "子模块（提交 %@）\n内容在子模块自己的仓库里。", [String(entry.objectHash.prefix(8))])
             return
         }
         do {
@@ -99,10 +99,10 @@ final class RepoBrowserSession: ObservableObject {
                 preview = String(decoding: slice, as: UTF8.self)
             } else {
                 previewIsBinary = true
-                preview = "二进制文件（\(GitRepository.byteText(entry.size))），无法预览。"
+                preview = L10n.t("repoBrowser.preview.binary", "二进制文件（%@），无法预览。", [GitRepository.byteText(entry.size)])
             }
         } catch {
-            preview = "读取失败：\(error)"
+            preview = L10n.t("repoBrowser.preview.readFailed", "读取失败：%@", [String(describing: error)])
         }
     }
 
@@ -116,7 +116,7 @@ final class RepoBrowserSession: ObservableObject {
     func export(to destination: URL) async throws {
         if let entry = selected, !entry.isDirectory, !entry.isSubmodule {
             guard let data = try await repository.file(at: revision, path: entry.path) else {
-                throw GitError.launchFailed("这是二进制文件，请用「导出此版本」导出整棵树")
+                throw GitError.launchFailed(L10n.t("repoBrowser.error.binaryExport", "这是二进制文件，请用「导出此版本」导出整棵树"))
             }
             try data.write(to: destination)
         } else if !path.isEmpty || selected?.isDirectory == true {
@@ -136,7 +136,7 @@ struct RepoBrowserView: View {
 
     var body: some View {
         DialogScaffold(icon: "folder.badge.gearshape",
-                       title: "仓库浏览器 — \(session.root.lastPathComponent)",
+                       title: L10n.t("repoBrowser.title", "仓库浏览器 — %@", [session.root.lastPathComponent]),
                        subtitle: session.commit.map { "\($0.shortHash) · \($0.subject)" } ?? session.revision) {
             VStack(spacing: 0) {
                 toolbar
@@ -144,7 +144,7 @@ struct RepoBrowserView: View {
                 breadcrumbBar
                 Divider()
                 if let error = session.errorText {
-                    EmptyHint(icon: "exclamationmark.triangle", text: "无法读取这个版本", detail: error)
+                    EmptyHint(icon: "exclamationmark.triangle", text: L10n.t("repoBrowser.error.loadRevision", "无法读取这个版本"), detail: error)
                 } else {
                     HSplitView {
                         fileList
@@ -155,14 +155,14 @@ struct RepoBrowserView: View {
                 }
             }
         } footer: {
-            Text("\(session.entries.count) 项")
+            Text(L10n.t("repoBrowser.footer.count", "%d 项", [session.entries.count]))
                 .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
             Spacer()
             if session.isLoading { ProgressView().controlSize(.small) }
-            Button("导出选中…") { exportSelected() }
+            Button(L10n.t("repoBrowser.footer.export", "导出选中…")) { exportSelected() }
                 .disabled(session.selected == nil)
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 960, minHeight: 600)
@@ -178,16 +178,16 @@ struct RepoBrowserView: View {
                 Image(systemName: "arrow.up")
             }
             .disabled(session.path.isEmpty)
-            .accessibilityLabel("返回上一级目录")
-            .help("上一级目录")
+            .accessibilityLabel(L10n.t("repoBrowser.toolbar.upLabel", "返回上一级目录"))
+            .help(L10n.t("repoBrowser.toolbar.up", "上一级目录"))
 
-            TextField("提交、分支或标签", text: $revisionField)
+            TextField(L10n.t("repoBrowser.toolbar.revisionPlaceholder", "提交、分支或标签"), text: $revisionField)
                 .textFieldStyle(.roundedBorder)
                 .font(TGType.font(11, design: .monospaced))
                 .frame(width: 160)
                 .onSubmit { Task { await session.setRevision(revisionField) } }
 
-            Menu("常用") {
+            Menu(L10n.t("repoBrowser.toolbar.common", "常用")) {
                 Button("HEAD") { apply("HEAD") }
                 if let current = session.branches.first(where: { $0.isCurrent }) {
                     Button(current.name) { apply(current.name) }
@@ -200,16 +200,16 @@ struct RepoBrowserView: View {
             .menuStyle(.borderlessButton)
             .frame(width: 70)
 
-            Button("转到") { Task { await session.setRevision(revisionField) } }
+            Button(L10n.t("repoBrowser.toolbar.go", "转到")) { Task { await session.setRevision(revisionField) } }
                 .controlSize(.small)
 
             Spacer()
 
             if let selected = session.selected {
-                Text(selected.isDirectory ? "目录" : selected.typeLabel)
+                Text(selected.isDirectory ? L10n.t("repoBrowser.toolbar.directory", "目录") : selected.typeLabel)
                     .font(TGType.font(10))
                     .foregroundStyle(.secondary)
-                Button("复制对象哈希") {
+                Button(L10n.t("repoBrowser.toolbar.copyHash", "复制对象哈希")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(selected.objectHash, forType: .string)
                 }
@@ -284,13 +284,13 @@ struct RepoBrowserView: View {
         })
         .contextMenu {
             if !entry.isDirectory, !entry.isSubmodule {
-                Button("与工作区比较") {
+                Button(L10n.t("log.menu.compareWorktree", "与工作区比较")) {
                     let revision = session.commit?.hash ?? session.revision
                     DialogRouter.shared.openCompareWithWorktree(root: session.root,
                                                                 relativePath: entry.path,
                                                                 commit: revision)
                 }
-                Button("复制路径") {
+                Button(L10n.t("repoBrowser.menu.copyPath", "复制路径")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(entry.path, forType: .string)
                 }
@@ -307,12 +307,12 @@ struct RepoBrowserView: View {
     private var previewPane: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(session.selected?.name ?? "预览")
+                Text(session.selected?.name ?? L10n.t("repoBrowser.preview.title", "预览"))
                     .font(TGType.font(10.5, weight: .medium))
                     .lineLimit(1)
                 Spacer()
                 if session.previewTruncated {
-                    Text("已截断")
+                    Text(L10n.t("repoBrowser.preview.truncated", "已截断"))
                         .font(TGType.font(9))
                         .foregroundStyle(.orange)
                 }
@@ -324,7 +324,7 @@ struct RepoBrowserView: View {
                 // ScrollView 里的内容小于视口时会被居中，所以显式把内容撑到视口大小并按左上对齐
                 GeometryReader { geo in
                     ScrollView([.horizontal, .vertical]) {
-                        Text(preview.isEmpty ? "（空文件）" : preview)
+                        Text(preview.isEmpty ? L10n.t("repoBrowser.preview.empty", "（空文件）") : preview)
                             .font(TGType.font(10.5, design: .monospaced))
                             .textSelection(.enabled)
                             .padding(8)
@@ -335,7 +335,7 @@ struct RepoBrowserView: View {
                 }
                 .background(Color(nsColor: .textBackgroundColor))
             } else {
-                EmptyHint(icon: "doc.text.magnifyingglass", text: "选择一个文件查看内容")
+                EmptyHint(icon: "doc.text.magnifyingglass", text: L10n.t("repoBrowser.empty.selectFile", "选择一个文件查看内容"))
             }
         }
     }
@@ -347,7 +347,7 @@ struct RepoBrowserView: View {
         panel.nameFieldStringValue = selected.isDirectory || session.path.isEmpty
             ? "\(session.root.lastPathComponent)-\(session.revision.replacingOccurrences(of: "/", with: "-")).zip"
             : selected.name
-        panel.prompt = "导出"
+        panel.prompt = L10n.t("verb.export", "导出")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
             do {
@@ -355,7 +355,7 @@ struct RepoBrowserView: View {
                 revealInFinder(url.path)
             } catch {
                 let alert = NSAlert()
-                alert.messageText = "导出失败"
+                alert.messageText = L10n.t("repoBrowser.export.failed", "导出失败")
                 alert.informativeText = String(describing: error)
                 alert.runModal()
             }

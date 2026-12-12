@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import TGitCore
 import TGitKit
 
 /// 远程认证面板的状态。
@@ -37,7 +38,7 @@ final class RemoteAuthSession: ObservableObject, Identifiable {
     func load() async {
         endpoint = RemoteEndpoint(url: remote.fetchURL)
         guard let endpoint else {
-            message = (false, "解析不了远程地址：\(remote.fetchURL)")
+            message = (false, L10n.t("remote.auth.parse.failed", "解析不了远程地址：%@", [remote.fetchURL]))
             return
         }
         switch endpoint.kind {
@@ -57,14 +58,17 @@ final class RemoteAuthSession: ObservableObject, Identifiable {
 
     func save() async {
         guard let endpoint else { return }
-        busy = "保存凭据…"
+        busy = L10n.t("remote.auth.busy.saving", "保存凭据…")
         message = nil
         do {
             let result = try await repository.saveHTTPSCredential(
                 host: endpoint.host, userName: userName, password: secret,
                 credentialProtocol: endpoint.credentialProtocol)
             guard result.exitCode == 0 else {
-                message = (false, "保存失败：\(result.stderr.isEmpty ? "退出码 \(result.exitCode)" : result.stderr)")
+                let detail = result.stderr.isEmpty
+                    ? L10n.t("remote.auth.exitCode", "退出码 %d", [result.exitCode])
+                    : result.stderr
+                message = (false, L10n.t("settings.identity.saveFailed", "保存失败：%@", [detail]))
                 busy = nil
                 return
             }
@@ -72,7 +76,9 @@ final class RemoteAuthSession: ObservableObject, Identifiable {
             let refreshed = await repository.credentialStatus(host: endpoint.host,
                                                               credentialProtocol: endpoint.credentialProtocol)
             status = refreshed
-            message = (true, "已存到\(refreshed.storage.summary)，之后 fetch / push 会自动用它。")
+            message = (true, L10n.t("remote.auth.save.succeeded",
+                                    "已存到%@，之后 fetch / push 会自动用它。",
+                                    [refreshed.storage.summary]))
         } catch {
             message = (false, String(describing: error))
         }
@@ -81,7 +87,7 @@ final class RemoteAuthSession: ObservableObject, Identifiable {
 
     func erase() async {
         guard let endpoint else { return }
-        busy = "删除凭据…"
+        busy = L10n.t("remote.auth.busy.erasing", "删除凭据…")
         message = nil
         let result = await repository.eraseHTTPSCredential(
             host: endpoint.host, userName: status?.userName ?? userName,
@@ -90,8 +96,8 @@ final class RemoteAuthSession: ObservableObject, Identifiable {
                                                           credentialProtocol: endpoint.credentialProtocol)
         status = refreshed
         message = result.exitCode == 0
-            ? (true, "已删除 \(endpoint.host) 的凭据。")
-            : (false, "删除失败：\(result.stderr)")
+            ? (true, L10n.t("remote.auth.erase.done", "已删除 %@ 的凭据。", [endpoint.host]))
+            : (false, L10n.t("remote.auth.erase.failed", "删除失败：%@", [result.stderr]))
         busy = nil
     }
 
@@ -101,12 +107,15 @@ final class RemoteAuthSession: ObservableObject, Identifiable {
     /// 用户看到「连接成功」，push 时才撞上 403 —— 这条路径上必须把写也验掉。
     func testConnection() async {
         guard let endpoint else { return }
-        busy = "连接 \(endpoint.displayHost)…"
+        busy = L10n.t("remote.auth.busy.testing", "连接 %@…", [endpoint.displayHost])
         message = nil
         let read = await repository.testRemoteAccess(remote: remote.name)
         guard read.exitCode == 0 else {
             let detail = read.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            message = (false, "连接失败：\(detail.isEmpty ? "退出码 \(read.exitCode)" : detail)")
+            let reason = detail.isEmpty
+                ? L10n.t("remote.auth.exitCode", "退出码 %d", [read.exitCode])
+                : detail
+            message = (false, L10n.t("remote.auth.test.failed", "连接失败：%@", [reason]))
             busy = nil
             return
         }
@@ -114,20 +123,20 @@ final class RemoteAuthSession: ObservableObject, Identifiable {
 
         switch endpoint.kind {
         case .https:
-            busy = "验证写权限…"
+            busy = L10n.t("remote.auth.busy.verifyingWrite", "验证写权限…")
             let probe = await repository.probePushAccess(remote: remote.name)
             switch probe.verdict {
             case .allowed:
-                message = (true, "读写都通过：远端返回 \(count) 个分支引用，写权限也验过了（`push --dry-run`，没有改动远端）。")
+                message = (true, L10n.t("remote.auth.test.ok", "读写都通过：远端返回 %d 个分支引用，写权限也验过了（`push --dry-run`，没有改动远端）。", [count]))
             case .denied:
-                message = (false, "能读，但写被拒 —— \(probe.detail)。这通常是 token 只给了读权限：细粒度 token 要选「Contents: Read and write」并勾上这个仓库；classic token 要勾 `repo`。改完把新 token 粘到上面保存。")
+                message = (false, L10n.t("remote.auth.test.denied", "能读，但写被拒 —— %@。这通常是 token 只给了读权限：细粒度 token 要选「Contents: Read and write」并勾上这个仓库；classic token 要勾 `repo`。改完把新 token 粘到上面保存。", [probe.detail]))
             case .undetermined:
-                message = (true, "读通过（\(count) 个分支引用），写权限没探出结论：\(probe.detail)")
+                message = (true, L10n.t("remote.auth.test.undetermined", "读通过（%d 个分支引用），写权限没探出结论：%@", [count, probe.detail]))
             }
         case .ssh:
-            message = (true, "连接成功，远端返回 \(count) 个分支引用。SSH 的写权限取决于这把密钥有没有被仓库授权（deploy key 默认只读），要 push 时才能确认。")
+            message = (true, L10n.t("remote.auth.test.sshOk", "连接成功，远端返回 %d 个分支引用。SSH 的写权限取决于这把密钥有没有被仓库授权（deploy key 默认只读），要 push 时才能确认。", [count]))
         case .local:
-            message = (true, "连接成功，远端返回 \(count) 个分支引用。")
+            message = (true, L10n.t("remote.auth.test.localOk", "连接成功，远端返回 %d 个分支引用。", [count]))
         }
         busy = nil
     }
@@ -137,7 +146,7 @@ final class RemoteAuthSession: ObservableObject, Identifiable {
         if FileManager.default.fileExists(atPath: dir.path) {
             NSWorkspace.shared.open(dir)
         } else {
-            message = (false, "还没有 ~/.ssh 目录。先在终端跑 ssh-keygen -t ed25519 生成一对密钥。")
+            message = (false, L10n.t("remote.auth.ssh.noDirectory", "还没有 ~/.ssh 目录。先在终端跑 ssh-keygen -t ed25519 生成一对密钥。"))
         }
     }
 
@@ -206,7 +215,7 @@ struct RemoteAuthSheet: View {
                 .font(TGType.font(16, weight: .light))
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text("远程认证 · \(session.remote.name)")
+                Text(L10n.t("remote.auth.title", "远程认证 · %@", [session.remote.name]))
                     .font(TGType.font(13, weight: .semibold))
                 Text(session.remote.displayURL)
                     .font(TGType.font(10, design: .monospaced))
@@ -232,32 +241,33 @@ struct RemoteAuthSheet: View {
     private func httpsForm(_ endpoint: RemoteEndpoint) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
             GridRow {
-                label("主机")
+                label(L10n.t("remote.auth.host", "主机"))
                 Text(endpoint.displayHost)
                     .font(TGType.font(11, design: .monospaced))
             }
             GridRow {
-                label("当前状态")
+                label(L10n.t("remote.auth.status", "当前状态"))
                 if let status = session.status, status.hasStored {
-                    Label("已保存\(status.userName.map { "（\($0)）" } ?? "")",
+                    Label(status.userName.map { L10n.t("remote.auth.status.storedAs", "已保存（%@）", [$0]) }
+                            ?? L10n.t("remote.auth.status.stored", "已保存"),
                           systemImage: "checkmark.circle.fill")
                         .font(TGType.font(11))
                         .foregroundStyle(Palette.addedText)
                 } else {
-                    Label("没有可用凭据", systemImage: "xmark.circle")
+                    Label(L10n.t("remote.auth.status.none", "没有可用凭据"), systemImage: "xmark.circle")
                         .font(TGType.font(11))
                         .foregroundStyle(Palette.deletedText)
                 }
             }
             GridRow {
-                label("存放位置")
-                Text(session.status?.storage.summary ?? "检测中…")
+                label(L10n.t("remote.auth.storage", "存放位置"))
+                Text(session.status?.storage.summary ?? L10n.t("remote.auth.status.detecting", "检测中…"))
                     .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             }
             GridRow {
-                label("用户名")
-                TextField("GitHub 用户名", text: $session.userName)
+                label(L10n.t("remote.auth.userName", "用户名"))
+                TextField(L10n.t("remote.auth.userPlaceholder", "GitHub 用户名"), text: $session.userName)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 260)
             }
@@ -270,13 +280,13 @@ struct RemoteAuthSheet: View {
         }
 
         VStack(alignment: .leading, spacing: 6) {
-            Text("GitHub 已不接受账号密码，必须用 Personal Access Token：classic token 勾 repo；fine-grained token 在 Permissions 里把 Contents 设为 Read and write，并在 Repository access 里勾上这个仓库。Token 只在粘贴这一刻出现，存进去后不会再显示。")
+            Text(L10n.t("remote.auth.tokenHelp", "GitHub 已不接受账号密码，必须用 Personal Access Token：classic token 勾 repo；fine-grained token 在 Permissions 里把 Contents 设为 Read and write，并在 Repository access 里勾上这个仓库。Token 只在粘贴这一刻出现，存进去后不会再显示。"))
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if session.status?.storage.isPlainText == true {
-                Label("当前存到明文文件，同机其他程序可读。想更安全可以改装钥匙串（需要 git-credential-osxkeychain）。",
+                Label(L10n.t("remote.auth.plainTextWarning", "当前存到明文文件，同机其他程序可读。想更安全可以改装钥匙串（需要 git-credential-osxkeychain）。"),
                       systemImage: "exclamationmark.triangle")
                     .font(TGType.font(10))
                     .foregroundStyle(Palette.modifiedText)
@@ -284,27 +294,27 @@ struct RemoteAuthSheet: View {
             }
 
             HStack(spacing: 8) {
-                Button("新建细粒度 Token…") { session.openTokenPage(.fineGrained) }
+                Button(L10n.t("remote.auth.newFineGrainedToken", "新建细粒度 Token…")) { session.openTokenPage(.fineGrained) }
                     .buttonStyle(.borderless)
                     .font(TGType.font(10))
-                Button("classic Token…") { session.openTokenPage(.classic) }
+                Button(L10n.t("remote.auth.newClassicToken", "classic Token…")) { session.openTokenPage(.classic) }
                     .buttonStyle(.borderless)
                     .font(TGType.font(10))
                 Spacer()
                 if session.status?.hasStored == true {
-                    Button("删除已保存凭据") {
+                    Button(L10n.t("remote.auth.erase", "删除已保存凭据")) {
                         Task { await session.erase() }
                     }
                     .buttonStyle(.borderless)
                     .font(TGType.font(10))
                     .foregroundStyle(Palette.deletedText)
                 }
-                Button("测试连接") {
+                Button(L10n.t("remote.auth.test", "测试连接")) {
                     Task { await session.testConnection() }
                 }
                 .font(TGType.font(10))
                 .disabled(session.busy != nil)
-                Button("保存") {
+                Button(L10n.t("common.save", "保存")) {
                     Task { await session.save() }
                 }
                 .font(TGType.font(10))
@@ -319,18 +329,18 @@ struct RemoteAuthSheet: View {
     @ViewBuilder
     private func sshInfo(_ endpoint: RemoteEndpoint) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("这个远程走 SSH（\(endpoint.userName ?? "git")@\(endpoint.displayHost)），凭据不是密码，而是 ~/.ssh 下的私钥 + ssh-agent。App 不会读写你的私钥，只负责告诉你现在有什么。")
+            Text(L10n.t("remote.auth.ssh.help", "这个远程走 SSH（%@@%@），凭据不是密码，而是 ~/.ssh 下的私钥 + ssh-agent。App 不会读写你的私钥，只负责告诉你现在有什么。", [endpoint.userName ?? "git", endpoint.displayHost]))
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if session.sshKeys.isEmpty {
-                Label("~/.ssh 里没有找到私钥或 config", systemImage: "exclamationmark.triangle")
+                Label(L10n.t("remote.auth.ssh.noKeys", "~/.ssh 里没有找到私钥或 config"), systemImage: "exclamationmark.triangle")
                     .font(TGType.font(10))
                     .foregroundStyle(Palette.modifiedText)
             } else {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("检测到的密钥")
+                    Text(L10n.t("remote.auth.ssh.detectedKeys", "检测到的密钥"))
                         .font(TGType.font(10, weight: .semibold))
                         .foregroundStyle(.secondary)
                     ForEach(session.sshKeys, id: \.self) { key in
@@ -342,13 +352,13 @@ struct RemoteAuthSheet: View {
             }
 
             HStack(spacing: 8) {
-                Button("打开 ~/.ssh") { session.openSSHDirectory() }
+                Button(L10n.t("remote.auth.ssh.openDirectory", "打开 ~/.ssh")) { session.openSSHDirectory() }
                     .font(TGType.font(10))
                 Button("GitHub SSH Keys…") { session.openSSHKeysPage() }
                     .buttonStyle(.borderless)
                     .font(TGType.font(10))
                 Spacer()
-                Button("测试连接") { Task { await session.testConnection() } }
+                Button(L10n.t("remote.auth.test", "测试连接")) { Task { await session.testConnection() } }
                     .font(TGType.font(10))
                     .disabled(session.busy != nil)
             }
@@ -357,7 +367,7 @@ struct RemoteAuthSheet: View {
 
     @ViewBuilder
     private func localInfo(_ endpoint: RemoteEndpoint) -> some View {
-        Text("这是一个本地路径远程（\(session.remote.fetchURL)），不需要认证。")
+        Text(L10n.t("remote.auth.local.help", "这是一个本地路径远程（%@），不需要认证。", [session.remote.fetchURL]))
             .font(TGType.font(10))
             .foregroundStyle(.secondary)
     }
@@ -373,7 +383,7 @@ struct RemoteAuthSheet: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("关闭") { dismiss() }
+            Button(L10n.t("common.close", "关闭")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
         }
     }

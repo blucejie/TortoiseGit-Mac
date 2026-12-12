@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 一次推送的全部参数。
 ///
@@ -17,9 +18,9 @@ public struct PushOptions: Equatable, Sendable {
 
         public var label: String {
             switch self {
-            case .none: return "不推送标签"
-            case .follow: return "只推跟随提交的标签（--follow-tags）"
-            case .all: return "推送全部标签（--tags）"
+            case .none: return L10n.t("push.options.none", "不推送标签")
+            case .follow: return L10n.t("push.options.follow", "只推跟随提交的标签（--follow-tags）")
+            case .all: return L10n.t("push.options.all", "推送全部标签（--tags）")
             }
         }
     }

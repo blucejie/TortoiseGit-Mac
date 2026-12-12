@@ -14,7 +14,7 @@ final class MergeSession: DialogSession {
     @Published private(set) var incoming: [CommitEntry] = []
     @Published private(set) var incomingFiles = 0
     @Published private(set) var isLoading = false
-    @Published private(set) var operation: String?
+    @Published private(set) var operation: GitOperation?
     @Published private(set) var conflicted: [String] = []
 
     @Published var noFastForward = true
@@ -30,7 +30,7 @@ final class MergeSession: DialogSession {
 
     func load() async {
         isLoading = true
-        current = await repository.currentBranch() ?? "（分离 HEAD）"
+        current = await repository.currentBranch() ?? L10n.t("common.detachedHead", "（分离 HEAD）")
         operation = await repository.operationInProgress()
         do {
             let branches = try await repository.branchesDetailed()
@@ -41,7 +41,7 @@ final class MergeSession: DialogSession {
             let status = try await repository.status(includeIgnored: false)
             conflicted = status.conflicted.map(\.path)
         } catch {
-            notice = Message(text: "读取仓库状态失败", detail: (error as? GitError)?.description ?? "\(error)", isError: true)
+            notice = Message(text: L10n.t("merge.error.loadFailed", "读取仓库状态失败"), detail: (error as? GitError)?.description ?? "\(error)", isError: true)
         }
         isLoading = false
     }
@@ -59,7 +59,7 @@ final class MergeSession: DialogSession {
 
     func merge() async {
         let message = customMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ok = await perform("把 \(source) 合并到 \(current)") {
+        let ok = await perform(L10n.t("merge.action.merge", "把 %@ 合并到 %@", [source, current])) {
             let result = try await self.repository.merge(self.source,
                                                          noFastForward: self.noFastForward,
                                                          squash: self.squash,
@@ -72,21 +72,24 @@ final class MergeSession: DialogSession {
         }
         await load()
         if ok {
-            succeed("合并完成", detail: incoming.isEmpty ? "已经是最新的（快进合并）" : "合并了 \(incoming.count) 个提交")
+            succeed(L10n.t("merge.notice.done", "合并完成"),
+                    detail: incoming.isEmpty
+                        ? L10n.t("merge.notice.upToDate", "已经是最新的（快进合并）")
+                        : L10n.t("merge.notice.merged", "合并了 %d 个提交", [incoming.count]))
         } else if let notice, notice.detail?.contains("CONFLICT") == true || !conflicted.isEmpty {
-            self.notice = Message(text: "合并产生冲突，需要先解决",
+            self.notice = Message(text: L10n.t("merge.notice.conflict", "合并产生冲突，需要先解决"),
                                   detail: conflicted.joined(separator: "\n"),
                                   isError: true)
         }
     }
 
     func abort() async {
-        let ok = await perform("中止合并") {
+        let ok = await perform(L10n.t("merge.action.abort", "中止合并")) {
             let result = try await self.repository.mergeAbort()
             guard result.exitCode == 0 else { throw GitError.nonZeroExit(result.exitCode, result.stderr) }
             return result.stderr
         }
-        if ok { succeed("已中止合并，回到合并前的状态") }
+        if ok { succeed(L10n.t("merge.notice.aborted", "已中止合并，回到合并前的状态")) }
         await load()
     }
 }
@@ -96,7 +99,7 @@ struct MergeView: View {
 
     var body: some View {
         DialogScaffold(icon: "arrow.triangle.merge",
-                       title: "合并 — \(session.current)",
+                       title: L10n.t("merge.title", "合并 — %@", [session.current]),
                        subtitle: "\(session.root.lastPathComponent)") {
             VStack(alignment: .leading, spacing: 0) {
                 if let notice = session.notice {
@@ -108,7 +111,7 @@ struct MergeView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
-                        Text("仓库正处于「\(operation)」中断状态，先完成或中止它才能继续。")
+                        Text(L10n.t("merge.banner.interrupted", "仓库正处于「%@」中断状态，先完成或中止它才能继续。", [operation.displayName]))
                             .font(TGType.font(10.5))
                         Spacer()
                     }
@@ -123,19 +126,19 @@ struct MergeView: View {
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
             Spacer()
-            if session.operation == "合并" {
-                Button("中止合并") { Task { await session.abort() } }
+            if session.operation == .merge {
+                Button(L10n.t("merge.action.abort", "中止合并")) { Task { await session.abort() } }
                     .disabled(session.busy)
             }
             if !session.conflicted.isEmpty {
-                Button("解决冲突…") {
+                Button(L10n.t("merge.action.resolve", "解决冲突…")) {
                     DialogRouter.shared.open(verb: .resolve, root: session.root)
                 }
             }
-            Button("合并") { Task { await session.merge() } }
+            Button(L10n.t("verb.merge", "合并")) { Task { await session.merge() } }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!session.canMerge)
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 760, minHeight: 560)
@@ -147,11 +150,11 @@ struct MergeView: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 8) {
-            FormRow(label: "合并来源") {
+            FormRow(label: L10n.t("merge.label.source", "合并来源")) {
                 HStack(spacing: 6) {
                     Picker("", selection: $session.source) {
                         if session.candidates.isEmpty {
-                            Text("没有可合并的分支").tag("")
+                            Text(L10n.t("merge.empty.noCandidates", "没有可合并的分支")).tag("")
                         }
                         ForEach(session.candidates, id: \.self) { name in
                             Text(name).tag(name)
@@ -162,27 +165,27 @@ struct MergeView: View {
                     if session.isLoading { ProgressView().controlSize(.small) }
                 }
             }
-            FormRow(label: "选项") {
+            FormRow(label: L10n.t("common.options", "选项")) {
                 HStack(spacing: 14) {
-                    Toggle("总是创建合并提交（--no-ff）", isOn: $session.noFastForward)
+                    Toggle(L10n.t("merge.option.noFastForward", "总是创建合并提交（--no-ff）"), isOn: $session.noFastForward)
                         .toggleStyle(.checkbox)
                         .disabled(session.squash)
-                    Toggle("压缩为单个提交（--squash）", isOn: $session.squash)
+                    Toggle(L10n.t("merge.option.squash", "压缩为单个提交（--squash）"), isOn: $session.squash)
                         .toggleStyle(.checkbox)
                     Spacer()
                 }
             }
-            FormRow(label: "提交信息") {
-                TextField("留空则使用 git 默认的合并信息", text: $session.customMessage)
+            FormRow(label: L10n.t("merge.label.message", "提交信息")) {
+                TextField(L10n.t("merge.placeholder.message", "留空则使用 git 默认的合并信息"), text: $session.customMessage)
                     .textFieldStyle(.roundedBorder)
                     .disabled(session.squash)
             }
             HStack(spacing: 6) {
-                Text("把 \(session.source.isEmpty ? "…" : session.source) 合并进 \(session.current)")
+                Text(L10n.t("merge.summary.into", "把 %@ 合并进 %@", [session.source.isEmpty ? "…" : session.source, session.current]))
                     .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("\(session.incoming.count) 个提交")
+                Text(L10n.t("merge.summary.commitCount", "%d 个提交", [session.incoming.count]))
                     .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
@@ -194,7 +197,7 @@ struct MergeView: View {
 
     private var previewList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("将要合并的提交")
+            Text(L10n.t("merge.section.incoming", "将要合并的提交"))
                 .font(TGType.font(9.5, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
@@ -203,8 +206,8 @@ struct MergeView: View {
                 .background(Color.secondary.opacity(0.07))
 
             if session.incoming.isEmpty {
-                EmptyHint(icon: "checkmark.circle", text: "没有需要合并的提交",
-                          detail: "目标分支已经包含在 \(session.current) 里了")
+                EmptyHint(icon: "checkmark.circle", text: L10n.t("merge.empty.incoming", "没有需要合并的提交"),
+                          detail: L10n.t("merge.empty.incomingDetail", "目标分支已经包含在 %@ 里了", [session.current]))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {

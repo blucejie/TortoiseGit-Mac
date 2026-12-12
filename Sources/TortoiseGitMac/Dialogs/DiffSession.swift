@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// 独立差异窗口的会话模型。
@@ -27,9 +28,18 @@ final class DiffSession: ObservableObject {
     }
 
     enum Mode: String, CaseIterable, Identifiable {
-        case worktree = "工作区 vs 上次提交"
-        case staged = "暂存区 vs 上次提交"
+        /// rawValue 只作身份（id / 持久化等），显示文案一律走 `title`
+        case worktree
+        case staged
         var id: String { rawValue }
+
+        /// 选择器上的显示文案。rawValue 是 ASCII，不要拿它当文案用。
+        var title: String {
+            switch self {
+            case .worktree: return L10n.t("diff.session.mode.worktree", "工作区 vs 上次提交")
+            case .staged: return L10n.t("diff.session.mode.staged", "暂存区 vs 上次提交")
+            }
+        }
     }
 
     let root: URL
@@ -79,7 +89,7 @@ final class DiffSession: ObservableObject {
     @Published private(set) var isWholeFileEditing = false
     @Published var wholeFileText: String = ""
     @Published private(set) var wholeFileBaselineLines: [String] = []
-    @Published private(set) var wholeFileBaselineTitle: String = "基线"
+    @Published private(set) var wholeFileBaselineTitle: String = L10n.t("diff.session.baseline.title", "基线")
     @Published private(set) var isWholeFileLoading = false
     /// 「上一版本比较」解析出的左侧 tree-ish，整文件模式取基线用
     private(set) var baseTreeishForFile: String?
@@ -113,26 +123,33 @@ final class DiffSession: ObservableObject {
         let base: String
         if relativePaths.isEmpty {
             if case .commitVsWorktree = target {
-                base = "全部文件"
+                base = L10n.t("diff.session.base.allFiles", "全部文件")
             } else {
-                base = "整个仓库"
+                base = L10n.t("diff.session.base.wholeRepo", "整个仓库")
             }
         } else if relativePaths.count == 1 {
             base = relativePaths[0]
         } else if case .fileVsFile(let first, let second) = target {
             base = "\(first) ↔ \(second)"
         } else {
-            base = "\(root.lastPathComponent)（\(relativePaths.count) 个文件）"
+            base = L10n.t("diff.session.base.multiFiles", "%@（%d 个文件）",
+                          [root.lastPathComponent, relativePaths.count])
         }
         switch target {
         case .worktreeVsHead:
-            return "\(base)（\(mode == .worktree ? "工作区" : "暂存区") ↔ HEAD）"
+            let side = mode == .worktree
+                ? L10n.t("diff.session.mode.worktreeShort", "工作区")
+                : L10n.t("diff.session.mode.stagedShort", "暂存区")
+            return L10n.t("diff.session.title.worktreeVsHead", "%@（%@ ↔ HEAD）", [base, side])
         case .worktreeVsPrevious:
-            return "\(base)（工作区 ↔ 上一版本\(revisionLabel.map { " " + $0 } ?? "")）"
+            let revision = revisionLabel.map { " " + $0 } ?? ""
+            return L10n.t("diff.session.title.worktreeVsPrevious", "%@（工作区 ↔ 上一版本%@）",
+                          [base, revision])
         case .commitVsWorktree(let commit):
-            return "\(base)（\(String(commit.prefix(7))) ↔ 工作区）"
+            return L10n.t("diff.session.title.commitVsWorktree", "%@（%@ ↔ 工作区）",
+                          [base, String(commit.prefix(7))])
         case .fileVsFile:
-            return "\(base)（两个文件互相比）"
+            return L10n.t("diff.session.title.fileVsFile", "%@（两个文件互相比）", [base])
         }
     }
 
@@ -204,12 +221,14 @@ final class DiffSession: ObservableObject {
     private func emptyNotice(for path: String?) -> String? {
         if case .worktreeVsHead = target {
             guard let path else {
-                return mode == .worktree ? "工作区没有未提交的改动。" : "暂存区没有待提交的改动。"
+                return mode == .worktree
+                    ? L10n.t("diff.session.empty.worktree", "工作区没有未提交的改动。")
+                    : L10n.t("diff.session.empty.staged", "暂存区没有待提交的改动。")
             }
             if mode == .worktree {
                 let absolute = root.appendingPathComponent(path)
                 if !FileManager.default.fileExists(atPath: absolute.path) {
-                    return "文件已从磁盘删除，无法显示逐行差异"
+                    return L10n.t("diff.session.notice.fileDeleted", "文件已从磁盘删除，无法显示逐行差异")
                 }
             }
         }
@@ -222,7 +241,7 @@ final class DiffSession: ObservableObject {
             if let path, mode == .worktree {
                 let absolute = root.appendingPathComponent(path)
                 if !FileManager.default.fileExists(atPath: absolute.path) {
-                    return (.empty, "文件已从磁盘删除，无法显示逐行差异")
+                    return (.empty, L10n.t("diff.session.notice.fileDeleted", "文件已从磁盘删除，无法显示逐行差异"))
                 }
             }
             let gitMode: GitRepository.DiffMode = mode == .worktree ? .worktreeVsHead : .indexVsHead
@@ -241,7 +260,9 @@ final class DiffSession: ObservableObject {
                                                  path: targetPath,
                                                  options: mergeState.options,
                                                  contextLines: contextLines)
-            let note = revision.existsInBase ? nil : "该文件在上一版本中不存在（新增文件）。"
+            let note = revision.existsInBase
+                ? nil
+                : L10n.t("diff.session.notice.newSincePrevious", "该文件在上一版本中不存在（新增文件）。")
             return (diff, note)
 
         case .fileVsFile(let first, let second):
@@ -251,7 +272,9 @@ final class DiffSession: ObservableObject {
             let diff = try await repository.diffBetweenFiles(a, b,
                                                              options: mergeState.options,
                                                              contextLines: contextLines)
-            return (diff, diff.files.isEmpty ? "两个文件内容完全相同。" : nil)
+            return (diff, diff.files.isEmpty
+                ? L10n.t("diff.session.notice.filesIdentical", "两个文件内容完全相同。")
+                : nil)
 
         case .commitVsWorktree(let commit):
             guard let path else {
@@ -261,20 +284,22 @@ final class DiffSession: ObservableObject {
                                                      path: nil,
                                                      options: mergeState.options,
                                                      contextLines: contextLines)
-                return (diff, diff.files.isEmpty ? "该提交与工作区没有差异。" : nil)
+                return (diff, diff.files.isEmpty
+                    ? L10n.t("diff.session.notice.commitSameAsWorktree", "该提交与工作区没有差异。")
+                    : nil)
             }
             remember(mode: .commitVsWorktree(commit), path: path)
             let comparison = try await repository.compareCommitVsWorktree(
                 commit: commit, path: path,
                 options: mergeState.options, contextLines: contextLines)
             if comparison.bothMissing {
-                return (.empty, "该文件在提交与工作区都不存在。")
+                return (.empty, L10n.t("diff.session.notice.missingBothSides", "该文件在提交与工作区都不存在。"))
             }
             if !comparison.pathInCommit {
-                return (comparison.diff, "此文件在该提交中不存在（工作区新增）。")
+                return (comparison.diff, L10n.t("diff.session.notice.notInCommit", "此文件在该提交中不存在（工作区新增）。"))
             }
             if !comparison.pathInWorktree {
-                return (comparison.diff, "该文件已从磁盘删除，无法编辑。")
+                return (comparison.diff, L10n.t("diff.session.notice.deletedNotEditable", "该文件已从磁盘删除，无法编辑。"))
             }
             return (comparison.diff, nil)
         }
@@ -411,20 +436,22 @@ final class DiffSession: ObservableObject {
         case .worktreeVsHead:
             // 暂存区模式的右栏是索引，不能编辑，但基线仍然是 HEAD
             revision = "HEAD"
-            title = "HEAD（基线，只读）"
+            title = L10n.t("diff.session.baseline.head", "HEAD（基线，只读）")
         case .worktreeVsPrevious:
             revision = baseTreeishForFile
-            title = "上一版本 \(revisionLabel ?? "")（基线，只读）"
+            title = L10n.t("diff.session.baseline.previous", "上一版本 %@（基线，只读）",
+                           [revisionLabel ?? ""])
         case .commitVsWorktree(let commit):
             revision = commit
-            title = "\(String(commit.prefix(7)))（基线，只读）"
+            title = L10n.t("diff.session.baseline.commit", "%@（基线，只读）",
+                           [String(commit.prefix(7))])
         case .fileVsFile:
             // 两文件互比没有「基线 blob」概念，整文件编辑也一并禁用
-            return ("", "两文件互比不支持整文件编辑")
+            return ("", L10n.t("diff.session.baseline.fileVsFileUnsupported", "两文件互比不支持整文件编辑"))
         }
         guard let revision,
               let data = try? await repository.file(at: revision, path: path) else {
-            return ("", "基线不可用")
+            return ("", L10n.t("diff.session.baseline.unavailable", "基线不可用"))
         }
         return (WorktreeFileCodec.decodeText(data).text, title)
     }
@@ -466,7 +493,7 @@ final class DiffSession: ObservableObject {
     private func enableEditing() async {
         guard allowsWorktreeEditing else { return }
         guard let path = currentPath else {
-            editingError = "当前没有可以编辑的工作树文件。"
+            editingError = L10n.t("diff.session.error.noEditableFile", "当前没有可以编辑的工作树文件。")
             return
         }
         editingNotice = nil
@@ -482,20 +509,26 @@ final class DiffSession: ObservableObject {
             let file = try await repository.readWorktreeFile(path: path)
             guard file.isEditable else {
                 editingError = file.isBinary
-                    ? "这是二进制文件，无法进行行编辑。"
-                    : "该文件的文字编码无法安全还原（\(file.encoding.displayName)），已禁用编辑。"
+                    ? L10n.t("diff.session.error.binaryNotEditable", "这是二进制文件，无法进行行编辑。")
+                    : L10n.t("diff.session.error.encodingUnsupported",
+                             "该文件的文字编码无法安全还原（%@），已禁用编辑。",
+                             [file.encoding.displayName])
                 return false
             }
             documents[path] = EditableDocument(file: file)
             if file.mixedLineEndings {
-                editingNotice = "该文件混用了多种行尾，保存后会统一为 \(file.lineEnding.displayName)。"
+                editingNotice = L10n.t("diff.session.notice.mixedLineEndings",
+                                       "该文件混用了多种行尾，保存后会统一为 %@。",
+                                       [file.lineEnding.displayName])
             }
             return true
         } catch let error as WorktreeFileError {
             editingError = error.description
             return false
         } catch {
-            editingError = "无法读取该文件，已禁用编辑。（\(error.localizedDescription)）"
+            editingError = L10n.t("diff.session.error.readFailed",
+                                  "无法读取该文件，已禁用编辑。（%@）",
+                                  [error.localizedDescription])
             return false
         }
     }
@@ -589,7 +622,8 @@ final class DiffSession: ObservableObject {
     func takeBlock(group: Int, mode: BlockTake) {
         guard allowsWorktreeEditing, let path = currentPath,
               let file = mergeState.currentFile else {
-            editingNotice = "这个窗口不支持写回工作树，无法采用文本块。"
+            editingNotice = L10n.t("diff.session.notice.blockWriteUnsupported",
+                                   "这个窗口不支持写回工作树，无法采用文本块。")
             return
         }
         guard var doc = documents[path] else {
@@ -604,7 +638,8 @@ final class DiffSession: ObservableObject {
         }
         let snapshot = doc.snapshot()
         guard DiffBlockApplier.apply(group: group, mode: mode, file: file, to: &doc) else {
-            editingNotice = "这一块已经和目标内容一致，没有可改的地方。"
+            editingNotice = L10n.t("diff.session.notice.blockAlreadyMatches",
+                                   "这一块已经和目标内容一致，没有可改的地方。")
             return
         }
         documents[path] = doc
@@ -613,7 +648,20 @@ final class DiffSession: ObservableObject {
         rebuildOverrides(for: path)
         registerSnapshotUndo(snapshot, path: path)
         markedGroups.remove(group)
-        editingNotice = "已\(mode.label)"
+        editingNotice = Self.takenNotice(for: mode)
+    }
+
+    /// 「已采用…」提示。按块操作分开写：`BlockTake.label` 是祈使句（按钮文案），
+    /// 直接拼在「已」后面英文读不通，所以这里各给一条完整文案。
+    private static func takenNotice(for take: BlockTake) -> String {
+        switch take {
+        case .left:
+            return L10n.t("diff.session.notice.blockTaken.left", "已采用左栏这一块（旧版本）")
+        case .bothLeftFirst:
+            return L10n.t("diff.session.notice.blockTaken.bothLeftFirst", "已两边都要（旧在前）")
+        case .bothRightFirst:
+            return L10n.t("diff.session.notice.blockTaken.bothRightFirst", "已两边都要（新在前）")
+        }
     }
 
     /// 把所有标记块一次性改用旧版本内容（批量「采用左栏」）
@@ -642,7 +690,8 @@ final class DiffSession: ObservableObject {
         isEditingEnabled = true
         rebuildOverrides(for: path)
         registerSnapshotUndo(snapshot, path: path)
-        editingNotice = "已把 \(count) 个标记块改用旧版本内容"
+        editingNotice = L10n.t("diff.session.notice.markedBlocksApplied",
+                               "已把 %d 个标记块改用旧版本内容", [count])
         markedGroups = []
     }
 
@@ -652,7 +701,7 @@ final class DiffSession: ObservableObject {
                 session.restoreSnapshot(snapshot, path: path)
             }
         }
-        undoManager?.setActionName("采用文本块")
+        undoManager?.setActionName(L10n.t("diff.session.undo.takeBlock", "采用文本块"))
     }
 
     private func restoreSnapshot(_ snapshot: EditableDocument.Snapshot, path: String) {
@@ -704,7 +753,8 @@ final class DiffSession: ObservableObject {
             editingLine = nil
             externalConflictPath = nil
             editingNotice = saved.mixedLineEndings
-                ? "已保存，行尾统一为 \(saved.lineEnding.displayName)。" : nil
+                ? L10n.t("diff.session.notice.savedWithLineEnding", "已保存，行尾统一为 %@。",
+                         [saved.lineEnding.displayName]) : nil
             undoManager?.removeAllActions(withTarget: self)
             await load()
         } catch let error as WorktreeFileError {
@@ -727,13 +777,13 @@ final class DiffSession: ObservableObject {
     /// 把当前文件（或整个提交）的改动导出成 .patch，不用再走「创建补丁」窗口
     func exportPatch() {
         guard let mode = lastDiffMode, let path = currentPath ?? lastDiffPath else {
-            editingNotice = "没有可导出的补丁。"
+            editingNotice = L10n.t("diff.session.notice.noPatchToExport", "没有可导出的补丁。")
             return
         }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = (path as NSString).lastPathComponent + ".patch"
         panel.canCreateDirectories = true
-        panel.title = "导出补丁"
+        panel.title = L10n.t("diff.session.panel.exportPatch", "导出补丁")
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let options = mergeState.options
@@ -743,7 +793,8 @@ final class DiffSession: ObservableObject {
                                                          options: options,
                                                          contextLines: lastContextLines)
                 try text.write(to: url, atomically: true, encoding: .utf8)
-                editingNotice = "已导出补丁 \(url.lastPathComponent)"
+                editingNotice = L10n.t("diff.session.notice.patchExported",
+                                       "已导出补丁 %@", [url.lastPathComponent])
             } catch let error as GitError {
                 editingError = error.description
             } catch {
@@ -756,13 +807,13 @@ final class DiffSession: ObservableObject {
     /// 编码、行尾、末尾换行都沿用原文件，避免另存出去的文件和仓库里的格式不一致。
     func saveAs() {
         guard let path = currentPath, let doc = documents[path] else {
-            editingNotice = "先开启编辑并选中文件，再另存为。"
+            editingNotice = L10n.t("diff.session.notice.saveAsNeedsEditing", "先开启编辑并选中文件，再另存为。")
             return
         }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = (path as NSString).lastPathComponent
         panel.canCreateDirectories = true
-        panel.title = "另存为"
+        panel.title = L10n.t("diff.session.panel.saveAs", "另存为")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let data = try WorktreeFileCodec.encode(lines: doc.lines,
@@ -771,7 +822,8 @@ final class DiffSession: ObservableObject {
                                                     encoding: doc.file.encoding,
                                                     url: url)
             try data.write(to: url, options: .atomic)
-            editingNotice = "已另存为 \(url.lastPathComponent)（编码与行尾沿用原文件）"
+            editingNotice = L10n.t("diff.session.notice.savedAs",
+                                   "已另存为 %@（编码与行尾沿用原文件）", [url.lastPathComponent])
         } catch let error as WorktreeFileError {
             editingError = error.description
         } catch {
@@ -808,7 +860,9 @@ final class DiffSession: ObservableObject {
     func saveMergedFile() async {
         guard let path = mergePane.path else { return }
         guard mergePane.unresolvedBlocks == 0 else {
-            editingError = "还有 \(mergePane.unresolvedBlocks) 个冲突块没决定。留着冲突标记提交会被 git 拒绝。"
+            editingError = L10n.t("diff.session.error.unresolvedBlocks",
+                                  "还有 %d 个冲突块没决定。留着冲突标记提交会被 git 拒绝。",
+                                  [mergePane.unresolvedBlocks])
             return
         }
         savingPath = path
@@ -819,7 +873,8 @@ final class DiffSession: ObservableObject {
                 throw GitError.nonZeroExit(result.exitCode, result.stdoutText + result.stderr)
             }
             mergePane.setVisible(false)
-            editingNotice = "已写入 \(path) 并加入索引，冲突已解决"
+            editingNotice = L10n.t("diff.session.notice.conflictResolved",
+                                   "已写入 %@ 并加入索引，冲突已解决", [path])
             // 解决后这个文件就不再是冲突文件了：先刷新差异，再把面板收掉
             await load()
             await loadMergePane(force: true)
@@ -849,12 +904,13 @@ final class DiffSession: ObservableObject {
         guard hasUnsavedChanges else { return true }
 
         let alert = NSAlert()
-        alert.messageText = "有未保存的修改"
-        alert.informativeText = "工作树文件的修改还没保存，直接关闭会丢失这些改动。"
+        alert.messageText = L10n.t("diff.session.alert.unsavedTitle", "有未保存的修改")
+        alert.informativeText = L10n.t("diff.session.alert.unsavedCloseMessage",
+                                       "工作树文件的修改还没保存，直接关闭会丢失这些改动。")
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "保存并关闭")
-        alert.addButton(withTitle: "放弃修改")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L10n.t("diff.session.alert.saveAndClose", "保存并关闭"))
+        alert.addButton(withTitle: L10n.t("diff.session.alert.discardChanges", "放弃修改"))
+        alert.addButton(withTitle: L10n.t("common.cancel", "取消"))
 
         switch alert.runModal() {
         case .alertFirstButtonReturn:
@@ -877,11 +933,12 @@ final class DiffSession: ObservableObject {
     func confirmTermination() -> Bool {
         guard hasUnsavedChanges else { return true }
         let alert = NSAlert()
-        alert.messageText = "有未保存的修改"
-        alert.informativeText = "「\(title)」里还有没保存的改动，退出后会丢失。"
+        alert.messageText = L10n.t("diff.session.alert.unsavedTitle", "有未保存的修改")
+        alert.informativeText = L10n.t("diff.session.alert.unsavedQuitMessage",
+                                       "「%@」里还有没保存的改动，退出后会丢失。", [title])
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "仍然退出")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L10n.t("diff.session.alert.quitAnyway", "仍然退出"))
+        alert.addButton(withTitle: L10n.t("common.cancel", "取消"))
         return alert.runModal() == .alertFirstButtonReturn
     }
 }

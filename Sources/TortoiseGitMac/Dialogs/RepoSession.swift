@@ -19,7 +19,7 @@ final class RepoSession: ObservableObject {
         var label: String {
             switch self {
             case .idle: return ""
-            case .loading: return "读取中…"
+            case .loading: return L10n.t("commit.loading", "读取中…")
             case .running(let text): return text
             }
         }
@@ -71,8 +71,8 @@ final class RepoSession: ObservableObject {
         var result: [Group] = []
 
         if !snapshot.conflicted.isEmpty {
-            result.append(Group(id: "conflict", title: "冲突",
-                                hint: "需先解决冲突才能提交",
+            result.append(Group(id: "conflict", title: L10n.t("commit.group.conflicted", "冲突"),
+                                hint: L10n.t("commit.group.conflictedHint", "需先解决冲突才能提交"),
                                 entries: snapshot.conflicted))
         }
         // 同时有暂存区与工作区改动的条目（MD 之类）放在"未暂存"组里更符合直觉：
@@ -88,23 +88,23 @@ final class RepoSession: ObservableObject {
         }
 
         if !stagedOnly.isEmpty {
-            result.append(Group(id: "staged", title: "已暂存的更改",
-                                hint: "这些内容会进入本次提交",
+            result.append(Group(id: "staged", title: L10n.t("commit.group.staged", "已暂存的更改"),
+                                hint: L10n.t("commit.group.stagedHint", "这些内容会进入本次提交"),
                                 entries: stagedOnly))
         }
         if !workingOnly.isEmpty {
-            result.append(Group(id: "unstaged", title: "未暂存的更改",
-                                hint: "勾选后提交时会自动加入暂存区",
+            result.append(Group(id: "unstaged", title: L10n.t("commit.group.unstaged", "未暂存的更改"),
+                                hint: L10n.t("commit.group.unstagedHint", "勾选后提交时会自动加入暂存区"),
                                 entries: workingOnly))
         }
         if !both.isEmpty {
-            result.append(Group(id: "both", title: "暂存区与工作区均有改动",
-                                hint: "工作区的部分需要再次暂存",
+            result.append(Group(id: "both", title: L10n.t("commit.group.both", "暂存区与工作区均有改动"),
+                                hint: L10n.t("commit.group.bothHint", "工作区的部分需要再次暂存"),
                                 entries: both))
         }
         if includeIgnored, !(snapshot.ignored.isEmpty) {
-            result.append(Group(id: "ignored", title: "已忽略",
-                                hint: "不会进入提交",
+            result.append(Group(id: "ignored", title: L10n.t("commit.group.ignored", "已忽略"),
+                                hint: L10n.t("commit.group.ignoredHint", "不会进入提交"),
                                 entries: snapshot.ignored))
         }
         return result
@@ -138,7 +138,7 @@ final class RepoSession: ObservableObject {
             phase = .idle
         } catch {
             phase = .idle
-            notify(.failure, "读取状态失败", String(describing: error))
+            notify(.failure, L10n.t("commit.error.loadStatus", "读取状态失败"), String(describing: error))
         }
     }
 
@@ -219,7 +219,7 @@ final class RepoSession: ObservableObject {
                 guard !Task.isCancelled else { return }
                 preview = .empty
                 mergeState.bindAndKeep(.empty)
-                notify(.failure, "读取差异失败", String(describing: error))
+                notify(.failure, L10n.t("commit.error.loadDiff", "读取差异失败"), String(describing: error))
             }
         }
         previewTask = task
@@ -246,7 +246,7 @@ final class RepoSession: ObservableObject {
     func stageSelected() async {
         let targets = checkedEntries.filter { $0.kind == .untracked || $0.hasWorktreeChange }
         guard !targets.isEmpty else { return }
-        await run("暂存 \(targets.count) 个文件") {
+        await run(L10n.t("commit.progress.stage", "暂存 %d 个文件", [targets.count])) {
             _ = try await self.repository.stage(paths: targets.map(\.path))
         }
     }
@@ -254,7 +254,7 @@ final class RepoSession: ObservableObject {
     func unstageSelected() async {
         let targets = checkedEntries.filter { $0.hasIndexChange }
         guard !targets.isEmpty else { return }
-        await run("取消暂存 \(targets.count) 个文件") {
+        await run(L10n.t("commit.progress.unstage", "取消暂存 %d 个文件", [targets.count])) {
             _ = try await self.repository.unstage(paths: targets.map(\.path))
         }
     }
@@ -262,7 +262,7 @@ final class RepoSession: ObservableObject {
     func discardSelected() async {
         let targets = checkedEntries.filter { $0.kind != .ignored && $0.kind != .unmerged }
         guard !targets.isEmpty else { return }
-        await run("还原 \(targets.count) 个文件") {
+        await run(L10n.t("commit.progress.revert", "还原 %d 个文件", [targets.count])) {
             let messages = try await self.repository.discard(entries: targets)
             if !messages.isEmpty {
                 throw GitError.nonZeroExit(-1, messages.joined(separator: "\n"))
@@ -296,11 +296,13 @@ final class RepoSession: ObservableObject {
     func ignore(_ entries: [StatusEntry], pattern: String? = nil) async {
         let targets = entries.filter { $0.kind == .untracked || $0.kind == .tracked }
         guard !targets.isEmpty else {
-            notify(.warning, "没有可忽略的条目", "冲突中的文件需要先解决冲突")
+            notify(.warning,
+                   L10n.t("commit.notice.nothingToIgnore", "没有可忽略的条目"),
+                   L10n.t("commit.notice.conflictsFirst", "冲突中的文件需要先解决冲突"))
             return
         }
         let rules = pattern.map { [$0] } ?? targets.map { "/" + $0.path }
-        let ok = await run("忽略 \(targets.count) 个文件") {
+        let ok = await run(L10n.t("commit.progress.ignore", "忽略 %d 个文件", [targets.count])) {
             let messages = try await self.repository.ignore(entries: targets, pattern: pattern)
             if !messages.isEmpty {
                 throw GitError.nonZeroExit(-1, messages.joined(separator: "\n"))
@@ -311,13 +313,15 @@ final class RepoSession: ObservableObject {
         let ignored = Set(targets.map(\.absolutePath))
         checked.subtract(ignored)
         if !selection.isDisjoint(with: ignored) { clearPreview() }
-        notify(.success, "已添加到忽略列表", rules.joined(separator: "\n"))
+        notify(.success, L10n.t("commit.notice.ignoredAdded", "已添加到忽略列表"), rules.joined(separator: "\n"))
     }
 
     func commit(message: String, amend: Bool, signOff: Bool) async -> Bool {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            notify(.warning, "提交信息不能为空", "TortoiseGit 也要求填写摘要行")
+            notify(.warning,
+                   L10n.t("commit.error.emptyMessage", "提交信息不能为空"),
+                   L10n.t("commit.error.emptyMessageDetail", "TortoiseGit 也要求填写摘要行"))
             return false
         }
 
@@ -325,7 +329,9 @@ final class RepoSession: ObservableObject {
         let toStage = checkedEntries.filter { $0.kind == .untracked || ($0.hasWorktreeChange && !$0.hasIndexChange) }
 
         guard !staged.isEmpty || !toStage.isEmpty || amend else {
-            notify(.warning, "没有可提交的内容", "勾选至少一个文件，或使用「修补上次提交」")
+            notify(.warning,
+                   L10n.t("commit.error.nothingToCommit", "没有可提交的内容"),
+                   L10n.t("commit.error.nothingToCommitDetail", "勾选至少一个文件，或使用「修补上次提交」"))
             return false
         }
 
@@ -335,7 +341,7 @@ final class RepoSession: ObservableObject {
         options.stageFirst = toStage.map(\.path)
 
         var succeeded = false
-        await run("提交中…") {
+        await run(L10n.t("commit.progress.committing", "提交中…")) {
             let result = try await self.repository.commit(options)
             if result.exitCode != 0 {
                 throw GitError.nonZeroExit(result.exitCode, result.stderr)
@@ -345,7 +351,8 @@ final class RepoSession: ObservableObject {
         if succeeded {
             checked.removeAll()
             hasUserUnchecked = false
-            notify(.success, "提交成功", trimmed.components(separatedBy: .newlines).first)
+            notify(.success, L10n.t("commit.notice.success", "提交成功"),
+                   trimmed.components(separatedBy: .newlines).first)
         }
         return succeeded
     }
@@ -364,7 +371,7 @@ final class RepoSession: ObservableObject {
             return true
         } catch {
             phase = .idle
-            notify(.failure, "\(label)失败", String(describing: error))
+            notify(.failure, L10n.t("action.failed", "%@失败", [label]), String(describing: error))
             await reload()
             return false
         }

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// 整文件编辑模式。
@@ -33,25 +34,25 @@ struct DiffWholeFileEditorView: View {
                 .font(TGType.font(11, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Text("\(lineCount) 行")
+            Text(L10n.t("diff.wholeFile.lineCount", "%d 行", [lineCount]))
                 .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
             if session.isWholeFileLoading {
                 ProgressView().controlSize(.small)
             }
             Spacer()
-            Text("整文件编辑中：左右不再逐行对齐")
+            Text(L10n.t("diff.wholeFile.banner", "整文件编辑中：左右不再逐行对齐"))
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
-            Button("放弃修改") {
+            Button(L10n.t("diff.wholeFile.discard", "放弃修改")) {
                 session.exitWholeFileEditing(discard: true)
             }
-            Button("保存并返回差异") {
+            Button(L10n.t("diff.wholeFile.saveAndBack", "保存并返回差异")) {
                 Task { await session.saveWholeFile() }
             }
             .keyboardShortcut("s", modifiers: .command)
             .disabled(session.savingPath != nil)
-            Button("返回") {
+            Button(L10n.t("diff.wholeFile.back", "返回")) {
                 session.exitWholeFileEditing(discard: false)
             }
         }

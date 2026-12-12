@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 一条提交记录。
 public struct CommitEntry: Sendable, Hashable, Identifiable {
@@ -53,12 +54,12 @@ public struct CommitFileChange: Sendable, Hashable, Identifiable {
 
     public var statusText: String {
         switch change {
-        case .added: return "新增"
-        case .modified: return "修改"
-        case .deleted: return "删除"
-        case .renamed: return "重命名"
-        case .copied: return "复制"
-        case .typeChanged: return "类型变更"
+        case .added: return L10n.t("state.commit.added", "新增")
+        case .modified: return L10n.t("state.commit.modified", "修改")
+        case .deleted: return L10n.t("state.commit.deleted", "删除")
+        case .renamed: return L10n.t("state.commit.renamed", "重命名")
+        case .copied: return L10n.t("state.commit.copied", "复制")
+        case .typeChanged: return L10n.t("state.commit.typeChanged", "类型变更")
         }
     }
 }

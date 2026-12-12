@@ -81,60 +81,62 @@ final class GraphSession: ObservableObject {
 
     /// 拣选提交到当前分支（成功后产生新提交，提交信息沿用原提交）
     func cherryPick(_ commit: CommitEntry) async -> Bool {
-        let ok = await actions.run("拣选 \(commit.shortHash) 到当前分支") {
+        let ok = await actions.run(L10n.t("log.action.cherryPick", "拣选 %@ 到当前分支", [commit.shortHash])) {
             let r = try await self.repository.cherryPick(commit.hash)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .success, text: "已把 \(commit.shortHash) 拣选到当前分支",
+            notice = Notice(level: .success, text: L10n.t("log.notice.cherryPickDone", "已把 %@ 拣选到当前分支", [commit.shortHash]),
                             detail: commit.subject)
             await load()
         } else {
             let conflicts = await repository.unmergedPaths()
             if !conflicts.isEmpty {
                 notice = Notice(level: .warning,
-                                text: "拣选有冲突，需要先解决",
+                                text: L10n.t("log.notice.cherryPickConflict", "拣选有冲突，需要先解决"),
                                 detail: conflicts.joined(separator: "\n")
-                                    + "\n解决冲突后到提交窗口确认，再执行 git cherry-pick --continue；"
-                                    + "\n要放弃这次拣选请执行 git cherry-pick --abort。")
+                                    + "\n" + L10n.t("log.notice.cherryPickConflictDetail", "解决冲突后到提交窗口确认，再执行 git cherry-pick --continue；\n要放弃这次拣选请执行 git cherry-pick --abort。"))
             } else {
-                notice = Notice(level: .failure, text: "拣选失败", detail: actions.errorText)
+                notice = Notice(level: .failure, text: L10n.t("log.notice.cherryPickFailed", "拣选失败"), detail: actions.errorText)
             }
         }
         return ok
     }
 
     func createBranch(named name: String, at commit: CommitEntry, checkout: Bool) async -> Bool {
-        let ok = await actions.run("创建分支 \(name)（起点 \(commit.shortHash)）") {
+        let ok = await actions.run(L10n.t("log.action.createBranch", "创建分支 %@（起点 %@）", [name, commit.shortHash])) {
             let r = try await self.repository.createBranch(name, at: commit.hash, checkout: checkout)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
             notice = Notice(level: .success,
-                            text: checkout ? "已创建并切换到分支 \(name)" : "已创建分支 \(name)",
-                            detail: "起点 \(commit.shortHash)（\(commit.subject)）")
+                            text: checkout ? L10n.t("log.notice.branchCreatedCheckout", "已创建并切换到分支 %@", [name]) : L10n.t("log.notice.branchCreated", "已创建分支 %@", [name]),
+                            detail: L10n.t("log.notice.branchDetail", "起点 %@（%@）", [commit.shortHash, commit.subject]))
             await load()
         } else {
-            notice = Notice(level: .failure, text: "创建分支失败", detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.branchFailed", "创建分支失败"), detail: actions.errorText)
         }
         return ok
     }
 
     func createTag(named name: String, message: String?, at commit: CommitEntry) async -> Bool {
         let annotated = !(message ?? "").isEmpty
-        let ok = await actions.run("在 \(commit.shortHash) 上打\(annotated ? "附注" : "轻量")标签 \(name)") {
+        let ok = await actions.run(L10n.t("log.action.createTag", "在 %@ 上打%@标签 %@",
+                                          [commit.shortHash,
+                                           annotated ? L10n.t("log.tag.annotated", "附注") : L10n.t("log.tag.lightweight", "轻量"),
+                                           name])) {
             let r = try await self.repository.createTag(name, message: message, at: commit.hash)
             guard r.exitCode == 0 else { throw GitError.nonZeroExit(r.exitCode, r.stderr) }
             return r.stdoutText + r.stderr
         }
         if ok {
-            notice = Notice(level: .success, text: "已创建标签 \(name)",
-                            detail: "指向 \(commit.shortHash)；要发布到远程还需单独推送标签。")
+            notice = Notice(level: .success, text: L10n.t("log.notice.tagCreated", "已创建标签 %@", [name]),
+                            detail: L10n.t("log.notice.tagDetail", "指向 %@；要发布到远程还需单独推送标签。", [commit.shortHash]))
             await load()
         } else {
-            notice = Notice(level: .failure, text: "创建标签失败", detail: actions.errorText)
+            notice = Notice(level: .failure, text: L10n.t("log.notice.tagFailed", "创建标签失败"), detail: actions.errorText)
         }
         return ok
     }
@@ -267,8 +269,8 @@ struct GraphView: View {
 
     var body: some View {
         DialogScaffold(icon: "point.topleft.down.curvedto.point.bottomright.up",
-                       title: "版本图 — \(session.root.lastPathComponent)",
-                       subtitle: session.rows.isEmpty ? "读取中…" : "\(session.rows.count) 个提交") {
+                       title: L10n.t("graph.title", "版本图 — %@", [session.root.lastPathComponent]),
+                       subtitle: session.rows.isEmpty ? L10n.t("graph.loading", "读取中…") : L10n.t("log.count.commits", "%d 个提交", [session.rows.count])) {
             VStack(spacing: 0) {
                 if let notice = session.notice {
                     DialogNoticeBar(level: notice.level, text: notice.text, detail: notice.detail,
@@ -282,7 +284,7 @@ struct GraphView: View {
                         searchBar
                         Divider()
                         if let error = session.errorText {
-                            EmptyHint(icon: "exclamationmark.triangle", text: "读取历史失败", detail: error)
+                            EmptyHint(icon: "exclamationmark.triangle", text: L10n.t("graph.error.loadFailed", "读取历史失败"), detail: error)
                         } else {
                             commitList
                         }
@@ -305,28 +307,28 @@ struct GraphView: View {
             }
         } footer: {
             if session.hasMore {
-                Text("仅显示最近 400 个提交")
+                Text(L10n.t("graph.footer.limit", "仅显示最近 %d 个提交", [400]))
                     .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             }
             Spacer()
             if session.isLoading { ProgressView().controlSize(.small) }
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 1060, minHeight: 640)
         .task { await session.load() }
-        .alert("拣选此提交？", isPresented: Binding(
+        .alert(L10n.t("log.alert.cherryPickTitle", "拣选此提交？"), isPresented: Binding(
             get: { pendingCherryPick != nil },
             set: { if !$0 { pendingCherryPick = nil } }
         ), presenting: pendingCherryPick) { commit in
-            Button("取消", role: .cancel) { pendingCherryPick = nil }
-            Button("拣选") {
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) { pendingCherryPick = nil }
+            Button(L10n.t("log.alert.cherryPickButton", "拣选")) {
                 pendingCherryPick = nil
                 Task { _ = await session.cherryPick(commit) }
             }
         } message: { commit in
-            Text("把 \(commit.shortHash)（\(commit.subject)）的改动应用到当前分支，并立即产生一个新提交。\n有冲突时会停下来，需要先解决冲突。")
+            Text(L10n.t("graph.alert.cherryPickMessage", "把 %@（%@）的改动应用到当前分支，并立即产生一个新提交。\n有冲突时会停下来，需要先解决冲突。", [commit.shortHash, commit.subject]))
         }
     }
 
@@ -335,7 +337,7 @@ struct GraphView: View {
             Image(systemName: "magnifyingglass")
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
-            TextField("搜索提交信息、作者或哈希", text: $session.filter)
+            TextField(L10n.t("graph.filter.placeholder", "搜索提交信息、作者或哈希"), text: $session.filter)
                 .textFieldStyle(.plain)
                 .font(TGType.font(11))
             if !session.filter.isEmpty {
@@ -346,8 +348,8 @@ struct GraphView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
-                .help("清除搜索")
-                .accessibilityLabel("清除搜索")
+                .help(L10n.t("graph.filter.clear", "清除搜索"))
+                .accessibilityLabel(L10n.t("graph.filter.clear", "清除搜索"))
             }
         }
         .padding(.horizontal, 10)
@@ -406,51 +408,51 @@ struct GraphView: View {
             CmdClickFrameReader(hash: row.commit.hash, monitor: cmdMonitor)
         }
         .contextMenu {
-            Button("复制提交号") {
+            Button(L10n.t("log.menu.copyHash", "复制提交号")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(row.commit.hash, forType: .string)
             }
-            Button("复制提交信息") {
+            Button(L10n.t("log.menu.copySubject", "复制提交信息")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(row.commit.subject, forType: .string)
             }
             Divider()
             if session.isComparing {
                 if session.comparisonHash != row.commit.hash {
-                    Button("切换对比对象") {
+                    Button(L10n.t("log.menu.switchCompare", "切换对比对象")) {
                         Task { await session.toggleComparison(with: row.commit) }
                     }
                     .disabled(session.selected?.hash == row.commit.hash)
                 }
-                Button("退出对比模式") {
+                Button(L10n.t("log.menu.exitCompare", "退出对比模式")) {
                     Task { await session.exitComparison() }
                 }
             } else {
-                Button("与所选版本对比") {
+                Button(L10n.t("log.menu.compareWith", "与所选版本对比")) {
                     Task { await session.toggleComparison(with: row.commit) }
                 }
                 .disabled(session.selected?.hash == row.commit.hash)
             }
             Divider()
-            Button("查看该提交的日志") {
+            Button(L10n.t("graph.menu.showLog", "查看该提交的日志")) {
                 DialogRouter.shared.open(verb: .log, root: session.root)
             }
-            Button("在此提交上创建分支…") {
+            Button(L10n.t("log.menu.branchHere", "在此提交上创建分支…")) {
                 CommitPrompt.createBranch(at: row.commit) { name, checkout in
                     Task { _ = await session.createBranch(named: name, at: row.commit, checkout: checkout) }
                 }
             }
-            Button("在此提交上打标签…") {
+            Button(L10n.t("log.menu.tagHere", "在此提交上打标签…")) {
                 CommitPrompt.createTag(at: row.commit) { name, message in
                     Task { _ = await session.createTag(named: name, message: message, at: row.commit) }
                 }
             }
             if !row.commit.isMerge {
-                Button("拣选此提交到当前分支…") {
+                Button(L10n.t("log.menu.cherryPickHere", "拣选此提交到当前分支…")) {
                     pendingCherryPick = row.commit
                 }
             }
-            Button("导出此版本…") {
+            Button(L10n.t("log.menu.exportHere", "导出此版本…")) {
                 DialogRouter.shared.open(verb: .export, root: session.root, revision: row.commit.hash)
             }
         }
@@ -469,7 +471,7 @@ struct GraphView: View {
             Image(systemName: "arrow.left.arrow.right.circle.fill")
                 .foregroundStyle(Color.accentColor)
                 .font(TGType.font(11))
-            Text("对比模式")
+            Text(L10n.t("log.compare.mode", "对比模式"))
                 .font(TGType.font(10.5, weight: .semibold))
             if let range = session.comparisonRange {
                 Text("\(String(range.older.prefix(8))) ↔ \(String(range.newer.prefix(8)))")
@@ -477,11 +479,11 @@ struct GraphView: View {
                     .foregroundStyle(.secondary)
             }
             if !session.compareDiff.isEmpty {
-                Text("\(session.compareDiff.files.count) 个文件 · +\(session.compareDiff.totalAdded) −\(session.compareDiff.totalDeleted)")
+                Text(L10n.t("log.compare.summary", "%d 个文件 · +%d −%d", [session.compareDiff.files.count, session.compareDiff.totalAdded, session.compareDiff.totalDeleted]))
                     .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
-            Text("⌘ 点击其他提交可更换对比对象")
+            Text(L10n.t("log.compare.hint", "⌘ 点击其他提交可更换对比对象"))
                 .font(TGType.font(10))
                 .foregroundStyle(.tertiary)
             Spacer()
@@ -490,7 +492,7 @@ struct GraphView: View {
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "xmark.circle.fill")
-                    Text("退出对比")
+                    Text(L10n.t("log.compare.exit", "退出对比"))
                 }
                 .font(TGType.font(10))
             }
@@ -512,7 +514,7 @@ struct GraphView: View {
                         .font(TGType.font(10))
                         .foregroundStyle(.secondary)
                     Text("\(commit.shortHash) · \(Self.dateText(commit.committerDate))"
-                         + (commit.parents.count > 1 ? " · 合并提交（\(commit.parents.count) 个父提交）" : ""))
+                         + (commit.parents.count > 1 ? " · " + L10n.t("graph.detail.mergeParents", "合并提交（%d 个父提交）", [commit.parents.count]) : ""))
                         .font(TGType.font(9.5, design: .monospaced))
                         .foregroundStyle(.tertiary)
                     if !commit.body.isEmpty {
@@ -536,7 +538,7 @@ struct GraphView: View {
                                         .help(file.path)
                                         .contextMenu {
                                             if let commit = session.selected {
-                                                Button("与工作区比较") {
+                                                Button(L10n.t("log.menu.compareWorktree", "与工作区比较")) {
                                                     DialogRouter.shared.openCompareWithWorktree(
                                                         root: session.root,
                                                         relativePath: file.path,
@@ -544,7 +546,7 @@ struct GraphView: View {
                                                 }
                                                 .disabled(file.change == .deleted)
                                             }
-                                            Button("复制路径") {
+                                            Button(L10n.t("graph.menu.copyPath", "复制路径")) {
                                                 NSPasteboard.general.clearContents()
                                                 NSPasteboard.general.setString(file.path, forType: .string)
                                             }
@@ -563,12 +565,12 @@ struct GraphView: View {
             if session.detailLoading {
                 VStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("读取差异…").font(TGType.font(10)).foregroundStyle(.secondary)
+                    Text(L10n.t("graph.detail.loading", "读取差异…")).font(TGType.font(10)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 MultiFileMergeDiffView(state: session.mergeState,
-                                       emptyText: session.selected == nil ? "选择左侧的提交" : "该提交没有可显示的差异",
+                                       emptyText: session.selected == nil ? L10n.t("graph.empty.selectCommit", "选择左侧的提交") : L10n.t("graph.empty.noDiff", "该提交没有可显示的差异"),
                                        onChange: { session.optionsChanged($0) })
             }
         }

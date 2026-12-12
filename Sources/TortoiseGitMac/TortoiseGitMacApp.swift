@@ -6,6 +6,11 @@ import TGitCore
 struct TortoiseGitMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        // 必须在第一个视图求值前把语言装进 L10n：所有界面文案都在 body 里取词。
+        AppPreferences.syncLocalization()
+    }
+
     var body: some Scene {
         WindowGroup("TortoiseGit Mac") {
             LanguageAware {

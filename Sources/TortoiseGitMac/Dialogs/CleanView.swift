@@ -27,13 +27,13 @@ final class CleanSession: DialogSession {
                                                              dryRun: true)
             pending = result.removed
         } catch {
-            notice = Message(text: "预演失败", detail: (error as? GitError)?.description ?? "\(error)", isError: true)
+            notice = Message(text: L10n.t("clean.error.preview", "预演失败"), detail: (error as? GitError)?.description ?? "\(error)", isError: true)
         }
         isLoading = false
     }
 
     func run() async {
-        let ok = await perform("清理 \(pending.count) 项未跟踪内容") {
+        let ok = await perform(L10n.t("clean.action.clean", "清理 %d 项未跟踪内容", [pending.count])) {
             let result = try await self.repository.cleanUntracked(includeIgnored: self.includeIgnored,
                                                                   includeDirectories: self.includeDirectories)
             let output = result.result.stdoutText + result.result.stderr
@@ -42,7 +42,7 @@ final class CleanSession: DialogSession {
         }
         if ok {
             cleaned = pending.count
-            succeed("已清理 \(pending.count) 项")
+            succeed(L10n.t("clean.notice.done", "已清理 %d 项", [pending.count]))
             await preview()
         }
     }
@@ -54,8 +54,8 @@ struct CleanView: View {
 
     var body: some View {
         DialogScaffold(icon: "trash.slash",
-                       title: "清理 — \(session.root.lastPathComponent)",
-                       subtitle: "\(session.pending.count) 项将被删除") {
+                       title: L10n.t("clean.title", "清理 — %@", [session.root.lastPathComponent]),
+                       subtitle: L10n.t("clean.subtitle", "%d 项将被删除", [session.pending.count])) {
             VStack(alignment: .leading, spacing: 0) {
                 if let notice = session.notice {
                     DialogNoticeBar(level: notice.isError ? .failure : .success,
@@ -63,14 +63,14 @@ struct CleanView: View {
                                     onDismiss: { session.clearNotice() })
                 }
                 HStack(spacing: 14) {
-                    Toggle("连同已忽略文件（-x）", isOn: $session.includeIgnored)
+                    Toggle(L10n.t("clean.option.ignored", "连同已忽略文件（-x）"), isOn: $session.includeIgnored)
                         .toggleStyle(.checkbox)
                         .font(TGType.font(10.5))
-                    Toggle("包含目录（-d）", isOn: $session.includeDirectories)
+                    Toggle(L10n.t("clean.option.directories", "包含目录（-d）"), isOn: $session.includeDirectories)
                         .toggleStyle(.checkbox)
                         .font(TGType.font(10.5))
                     Spacer()
-                    Button("重新预演") { Task { await session.preview() } }
+                    Button(L10n.t("clean.action.refreshPreview", "重新预演")) { Task { await session.preview() } }
                         .controlSize(.small)
                 }
                 .padding(.horizontal, 12)
@@ -79,8 +79,8 @@ struct CleanView: View {
                 Divider()
 
                 if session.pending.isEmpty {
-                    EmptyHint(icon: "checkmark.circle", text: "没有需要清理的内容",
-                              detail: session.includeIgnored ? nil : "勾选「连同已忽略文件」可以把构建产物也一起清掉")
+                    EmptyHint(icon: "checkmark.circle", text: L10n.t("clean.empty.title", "没有需要清理的内容"),
+                              detail: session.includeIgnored ? nil : L10n.t("clean.empty.detail", "勾选「连同已忽略文件」可以把构建产物也一起清掉"))
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 1) {
@@ -104,21 +104,21 @@ struct CleanView: View {
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
             Spacer()
-            Button("清理…") { confirming = true }
+            Button(L10n.t("clean.action.cleanDot", "清理…")) { confirming = true }
                 .keyboardShortcut(.defaultAction)
                 .disabled(session.pending.isEmpty || session.busy)
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 640, minHeight: 480)
         .task { await session.preview() }
         .onChange(of: session.includeIgnored) { _, _ in Task { await session.preview() } }
         .onChange(of: session.includeDirectories) { _, _ in Task { await session.preview() } }
-        .alert("确认清理？", isPresented: $confirming) {
-            Button("取消", role: .cancel) {}
-            Button("清理", role: .destructive) { Task { await session.run() } }
+        .alert(L10n.t("clean.alert.title", "确认清理？"), isPresented: $confirming) {
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) {}
+            Button(L10n.t("verb.clean", "清理"), role: .destructive) { Task { await session.run() } }
         } message: {
-            Text("这 \(session.pending.count) 项未跟踪内容会被永久删除，无法用 git 恢复。\n上面的列表就是将被删除的全部内容。")
+            Text(L10n.t("clean.alert.message", "这 %d 项未跟踪内容会被永久删除，无法用 git 恢复。\n上面的列表就是将被删除的全部内容。", [session.pending.count]))
         }
     }
 }

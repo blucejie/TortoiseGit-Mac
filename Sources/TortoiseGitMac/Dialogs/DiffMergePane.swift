@@ -125,8 +125,10 @@ struct DiffMergePaneView: View {
             header
             Divider()
             if pane.isBinary {
-                EmptyHint(icon: "doc.questionmark", text: "二进制文件无法逐行合并",
-                          detail: "关闭这个面板，用「解决冲突」窗口整份采用我方或对方")
+                EmptyHint(icon: "doc.questionmark",
+                          text: L10n.t("diff.mergePane.binary.title", "二进制文件无法逐行合并"),
+                          detail: L10n.t("diff.mergePane.binary.detail",
+                                         "关闭这个面板，用「解决冲突」窗口整份采用我方或对方"))
             } else {
                 HSplitView {
                     blockList.frame(minWidth: 200, idealWidth: 250, maxWidth: 360)
@@ -142,37 +144,39 @@ struct DiffMergePaneView: View {
             Image(systemName: "arrow.triangle.merge")
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
-            Text("合并结果")
+            Text(L10n.t("diff.mergePane.header.title", "合并结果"))
                 .font(TGType.font(11, weight: .medium))
             if pane.hasConflicts {
                 Text(pane.unresolvedBlocks > 0
-                     ? "\(pane.unresolvedBlocks) / \(pane.blocks.count) 块未决定"
-                     : "\(pane.blocks.count) 块已全部决定")
+                     ? L10n.t("diff.mergePane.header.unresolved", "%d / %d 块未决定",
+                              [pane.unresolvedBlocks, pane.blocks.count])
+                     : L10n.t("diff.mergePane.header.allDecided", "%d 块已全部决定",
+                              [pane.blocks.count]))
                     .font(TGType.font(9.5, design: .monospaced))
                     .foregroundStyle(pane.unresolvedBlocks > 0 ? Color.orange : Color.green)
             } else {
-                Text("这个文件没有冲突标记")
+                Text(L10n.t("diff.mergePane.header.noMarkers", "这个文件没有冲突标记"))
                     .font(TGType.font(9.5))
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("全部采用我方") { pane.chooseAll(.ours) }
+            Button(L10n.t("diff.mergePane.action.allOurs", "全部采用我方")) { pane.chooseAll(.ours) }
                 .disabled(pane.blocks.isEmpty)
-            Button("全部采用对方") { pane.chooseAll(.theirs) }
+            Button(L10n.t("diff.mergePane.action.allTheirs", "全部采用对方")) { pane.chooseAll(.theirs) }
                 .disabled(pane.blocks.isEmpty)
-            Button("按选择重新生成") { pane.regenerate() }
+            Button(L10n.t("diff.mergePane.action.regenerate", "按选择重新生成")) { pane.regenerate() }
                 .disabled(pane.blocks.isEmpty)
-            Button("保存并标记已解决") { onSave() }
+            Button(L10n.t("diff.mergePane.action.saveResolved", "保存并标记已解决")) { onSave() }
                 .disabled(!pane.canSave)
-                .help("写入文件并加入索引（等价于 git add）")
+                .help(L10n.t("diff.mergePane.action.saveResolved.help", "写入文件并加入索引（等价于 git add）"))
             Button {
                 onClose()
             } label: {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.borderless)
-            .help("收起合并面板（不保存）")
-            .accessibilityLabel("收起合并面板")
+            .help(L10n.t("diff.mergePane.action.close.help", "收起合并面板（不保存）"))
+            .accessibilityLabel(L10n.t("diff.mergePane.action.close", "收起合并面板"))
         }
         .controlSize(.small)
         .padding(.horizontal, 10)
@@ -198,7 +202,8 @@ struct DiffMergePaneView: View {
                 Text("#\(index + 1)")
                     .font(TGType.font(9, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.secondary)
-                Text("我方 \(block.oursLines) 行 / 对方 \(block.theirsLines) 行")
+                Text(L10n.t("diff.mergePane.block.lineCounts", "我方 %d 行 / 对方 %d 行",
+                            [block.oursLines, block.theirsLines]))
                     .font(TGType.font(9))
                     .foregroundStyle(.tertiary)
                 Spacer(minLength: 0)
@@ -207,10 +212,10 @@ struct DiffMergePaneView: View {
                     .foregroundStyle(block.choice == .unresolved ? Color.orange : Color.green)
             }
             HStack(spacing: 4) {
-                choiceButton("我方", .ours, block)
-                choiceButton("对方", .theirs, block)
-                choiceButton("都要", .both, block)
-                choiceButton("都不要", .neither, block)
+                choiceButton(L10n.t("diff.mergePane.choice.ours", "我方"), .ours, block)
+                choiceButton(L10n.t("diff.mergePane.choice.theirs", "对方"), .theirs, block)
+                choiceButton(L10n.t("diff.mergePane.choice.both", "都要"), .both, block)
+                choiceButton(L10n.t("diff.mergePane.choice.neither", "都不要"), .neither, block)
             }
             if !block.ours.isEmpty || !block.theirs.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -239,11 +244,11 @@ struct DiffMergePaneView: View {
 
     private func choiceLabel(_ choice: ConflictMarkers.Choice) -> String {
         switch choice {
-        case .unresolved: return "未决定"
-        case .ours: return "用我方"
-        case .theirs: return "用对方"
-        case .both: return "两边都要"
-        case .neither: return "都不要"
+        case .unresolved: return L10n.t("diff.mergePane.state.unresolved", "未决定")
+        case .ours: return L10n.t("diff.mergePane.state.ours", "用我方")
+        case .theirs: return L10n.t("diff.mergePane.state.theirs", "用对方")
+        case .both: return L10n.t("diff.mergePane.state.both", "两边都要")
+        case .neither: return L10n.t("diff.mergePane.choice.neither", "都不要")
         }
     }
 
@@ -259,7 +264,7 @@ struct DiffMergePaneView: View {
     private var editor: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Text("这是将要写回文件的内容，可以直接改。")
+                Text(L10n.t("diff.mergePane.editor.hint", "这是将要写回文件的内容，可以直接改。"))
                     .font(TGType.font(9.5))
                     .foregroundStyle(.secondary)
                 Spacer()

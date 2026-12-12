@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help doctor build install release dmg icon icon-from-image icon-from-master verify test test-all demo l10n clean
+.PHONY: help doctor build install release dmg icon icon-from-image icon-from-master verify test test-all demo l10n l10n-check clean
 
 help:
 	@echo "TortoiseGit Mac"
@@ -19,6 +19,7 @@ help:
 	@echo "  make test-all   跑单元测试 + 真实 git 集成测试"
 	@echo "  make demo       生成一个包含全部 git 状态的演示仓库"
 	@echo "  make l10n       本地化进度：已迁移 key、未迁移的中文字面量"
+	@echo "  make l10n-check 本地化门禁：有未迁移或表格问题就失败"
 	@echo "  make clean      清掉构建产物"
 	@echo ""
 	@echo "调试 CLI（不用启动 GUI）："
@@ -63,15 +64,18 @@ verify:
 # --disable-swift-testing 不是洁癖：
 # 本机 Swift 6.0 的 swift-testing 运行器在测试用例 fork 过 git 子进程后
 # 不会正常退出（测试全过但不返回），关掉它之后 swift test 才能拿到退出码。
-test:
+test: l10n-check
 	@swift test --disable-sandbox --disable-swift-testing \
-		--filter "StatusEngineParseTests|UnifiedDiffParserTests|GitRepositoryLogParseTests|SideBySideDiffTests|InlineDifferTests|DiffOptionsTests|WorktreeCodecTests|EditableDocumentTests|DiffModeArgumentsTests|DiffDisplayItemTests|DiffBlockApplierTests|ConflictMarkersTests|SubmoduleDiffTests|BinaryDiffTests|BinaryDiffFuzzTests|PushOptionsTests|PushPreflightTests|RemoteEndpointTests|PushAccessProbeTests|PushFailureHintTests"
+		--filter "StatusEngineParseTests|UnifiedDiffParserTests|GitRepositoryLogParseTests|SideBySideDiffTests|InlineDifferTests|DiffOptionsTests|WorktreeCodecTests|EditableDocumentTests|DiffModeArgumentsTests|DiffDisplayItemTests|DiffBlockApplierTests|ConflictMarkersTests|SubmoduleDiffTests|BinaryDiffTests|BinaryDiffFuzzTests|PushOptionsTests|PushPreflightTests|RemoteEndpointTests|PushAccessProbeTests|PushFailureHintTests|LocalizationTableTests|L10nTests"
 
-test-all:
+test-all: l10n-check
 	@swift test --disable-sandbox --disable-swift-testing
 
 l10n:
 	@python3 scripts/localization-status.py
+
+l10n-check:
+	@python3 scripts/localization-status.py --check
 
 demo:
 	@bash scripts/make-demo-repo.sh

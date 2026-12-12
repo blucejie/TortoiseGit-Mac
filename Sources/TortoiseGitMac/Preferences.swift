@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import TGitCore
 
 /// 全局偏好。
 ///
@@ -62,13 +63,13 @@ enum AppPreferences {
         var title: String {
             switch self {
             case .system: return L10n.t("settings.language.system", "跟随系统")
-            case .zhHans: return "简体中文"
+            case .zhHans: return "简体中文"   // l10n:ignore —— 语言自称（autonym）
             case .en: return "English"
             }
         }
     }
 
-    private static let languageKey = "tgit.language"
+    private static let languageKey = L10n.defaultsKey
 
     static var language: Language {
         get {
@@ -79,8 +80,22 @@ enum AppPreferences {
             let old = language
             guard newValue != old else { return }
             UserDefaults.standard.set(newValue.rawValue, forKey: languageKey)
-            L10n.refresh()
+            apply(newValue)
         }
+    }
+
+    /// 启动时把存下来的语言同步给 L10n 与 Finder 扩展。
+    /// 必须在第一个视图求值前调用（见 TortoiseGitMacApp.init）。
+    static func syncLocalization() {
+        apply(language)
+    }
+
+    /// 把语言落到 L10n（决定取词表与 locale），并镜像给沙盒里的 Finder 扩展。
+    /// 扩展进程读不到 App 的 UserDefaults.standard，只能走 App Group 域。
+    private static func apply(_ language: Language) {
+        L10n.setLanguage(language == .system ? nil : language.rawValue)
+        UserDefaults(suiteName: SharedChannel.appGroupID)?
+            .set(language.rawValue, forKey: languageKey)
     }
 
     // MARK: - 扫描节流

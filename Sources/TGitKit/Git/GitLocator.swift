@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 定位要使用的 git 可执行文件。
 ///
@@ -16,11 +17,11 @@ public struct GitLocator: Sendable {
     public static func candidates() -> [Candidate] {
         var list: [Candidate] = []
         if let configured = UserDefaults.standard.string(forKey: "git.binaryPath"), !configured.isEmpty {
-            list.append(Candidate(path: configured, source: "用户设置"))
+            list.append(Candidate(path: configured, source: L10n.t("git.source.userSetting", "用户设置")))
         }
         list.append(Candidate(path: "/opt/homebrew/bin/git", source: "Homebrew (arm64)"))
         list.append(Candidate(path: "/usr/local/bin/git", source: "Homebrew (Intel)"))
-        list.append(Candidate(path: "/usr/bin/git", source: "Xcode CLT / 系统"))
+        list.append(Candidate(path: "/usr/bin/git", source: L10n.t("git.source.system", "Xcode CLT / 系统")))
         return list
     }
 

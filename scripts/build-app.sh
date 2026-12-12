@@ -44,12 +44,15 @@ fi
 cp "${BIN_DIR}/TortoiseGitFinderExt" "${APPEX}/Contents/MacOS/TortoiseGitFinderExt"
 cp "${ROOT}/Config/FinderExt-Info.plist" "${APPEX}/Contents/Info.plist"
 
-# 本地化：.lproj 直接进 Contents/Resources，Foundation 按系统语言选表。
+# 本地化：.lproj 直接进各自 bundle 的 Contents/Resources。
+# App 与 Finder 扩展是两个进程，Bundle.main 分别指向 .app 和 .appex，两边都要有一份。
 # 不放 SwiftPM 资源包 —— 那会多出一层 bundle，签名和扩展读取都跟着复杂。
-if [[ -d "${ROOT}/Resources/zh-Hans.lproj" ]]; then
+if compgen -G "${ROOT}/Resources/*.lproj" > /dev/null; then
+  mkdir -p "${APPEX}/Contents/Resources"
   for lproj in "${ROOT}/Resources"/*.lproj; do
     [[ -d "$lproj" ]] || continue
     cp -R "$lproj" "${APP}/Contents/Resources/"
+    cp -R "$lproj" "${APPEX}/Contents/Resources/"
   done
 else
   echo "    !! 缺少 Resources/zh-Hans.lproj，界面会退回代码里的中文兜底文案"
@@ -65,12 +68,13 @@ resolve_identity_hash() {
   security find-identity -v -p codesigning 2>/dev/null \
     | grep -F "$1" \
     | head -1 \
-    | sed -E 's/^[[:space:]]*[0-9]+\)[[:space:]]+([0-9A-F]{40}).*/\1/'
+    | sed -E 's/^[[:space:]]*[0-9]+\)[[:space:]]+([0-9A-F]{40}).*/\1/' || true
 }
 
 SIGN_TARGET="${TG_SIGN_IDENTITY:-}"
 if [[ -z "${SIGN_TARGET}" ]]; then
-  SIGN_TARGET="$(resolve_identity_hash "${DEFAULT_IDENTITY}")"
+  # 证书不在时不要让 set -e 直接中止：退回 ad-hoc，App 本身仍能跑（App Group 可能降级）
+  SIGN_TARGET="$(resolve_identity_hash "${DEFAULT_IDENTITY}" || true)"
 fi
 
 if [[ -n "${SIGN_TARGET}" ]]; then

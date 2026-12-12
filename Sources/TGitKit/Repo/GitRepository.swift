@@ -421,9 +421,9 @@ public actor GitRepository {
         /// UI 文案（与 ReflogSession.ResetMode.label 保持一致）
         public var label: String {
             switch self {
-            case .soft: return "保留改动在暂存区"
-            case .mixed: return "保留改动在工作区"
-            case .hard: return "丢弃全部改动"
+            case .soft: return L10n.t("reset.soft", "保留改动在暂存区")
+            case .mixed: return L10n.t("reset.mixed", "保留改动在工作区")
+            case .hard: return L10n.t("reset.hard", "丢弃全部改动")
             }
         }
     }

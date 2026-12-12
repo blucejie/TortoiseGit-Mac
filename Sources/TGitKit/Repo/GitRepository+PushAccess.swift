@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 推送权限探测的结果。
 ///
@@ -89,7 +90,7 @@ extension GitRepository {
             target = listing?.current ?? listing?.local.first
         }
         if target == nil {
-            return PushAccessProbe(verdict: .undetermined, detail: "没有可探测的本地分支")
+            return PushAccessProbe(verdict: .undetermined, detail: L10n.t("push.access.noBranch", "没有可探测的本地分支"))
         }
 
         let options = PushOptions(remote: remote,

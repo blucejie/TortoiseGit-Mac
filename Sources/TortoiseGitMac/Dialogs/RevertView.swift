@@ -1,4 +1,5 @@
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// 还原窗口。对标 TortoiseGit 的 Revert 对话框：勾选要放弃改动的文件，一次性还原。
@@ -20,14 +21,14 @@ struct RevertView: View {
         .frame(minWidth: 620, minHeight: 440)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { await session.reload() }
-        .alert("确认还原？", isPresented: $confirm) {
-            Button("还原", role: .destructive) {
+        .alert(L10n.t("revert.alert.title", "确认还原？"), isPresented: $confirm) {
+            Button(L10n.t("verb.revert", "还原"), role: .destructive) {
                 Task {
                     await session.discardSelected()
                     if session.notice?.level == .success { dismiss() }
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) {}
         } message: {
             Text(confirmMessage)
         }
@@ -36,9 +37,9 @@ struct RevertView: View {
     private var confirmMessage: String {
         let targets = session.checkedEntries
         let untracked = targets.filter { $0.kind == .untracked }.count
-        var text = "将还原 \(targets.count) 个文件到上次提交的状态，改动会永久丢失。"
+        var text = L10n.t("revert.alert.message", "将还原 %d 个文件到上次提交的状态，改动会永久丢失。", [targets.count])
         if untracked > 0 {
-            text += "\n其中 \(untracked) 个未跟踪文件会被直接删除。"
+            text += L10n.t("revert.alert.messageUntracked", "\n其中 %d 个未跟踪文件会被直接删除。", [untracked])
         }
         return text
     }
@@ -49,9 +50,9 @@ struct RevertView: View {
                 .font(TGType.font(18))
                 .foregroundStyle(Palette.modifiedText)
             VStack(alignment: .leading, spacing: 3) {
-                Text("还原会永久丢弃改动")
+                Text(L10n.t("revert.banner.title", "还原会永久丢弃改动"))
                     .font(TGType.font(12.5, weight: .semibold))
-                Text("已提交的内容不受影响。未跟踪文件会被删除，已暂存的新文件会被移出版本控制。")
+                Text(L10n.t("revert.banner.detail", "已提交的内容不受影响。未跟踪文件会被删除，已暂存的新文件会被移出版本控制。"))
                     .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -65,10 +66,10 @@ struct RevertView: View {
     private var list: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Button("全选") { session.checkAll(true) }
-                Button("全不选") { session.checkAll(false) }
+                Button(L10n.t("revert.action.checkAll", "全选")) { session.checkAll(true) }
+                Button(L10n.t("revert.action.uncheckAll", "全不选")) { session.checkAll(false) }
                 Spacer()
-                Text("已勾选 \(session.checked.count) 个")
+                Text(L10n.t("revert.checked", "已勾选 %d 个", [session.checked.count]))
                     .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
             }
@@ -80,9 +81,9 @@ struct RevertView: View {
             Divider()
 
             if session.entries.filter({ $0.kind != .ignored && !$0.isConflicted }).isEmpty {
-                EmptyStateView(text: "没有可还原的改动",
+                EmptyStateView(text: L10n.t("revert.empty.title", "没有可还原的改动"),
                                systemImage: "checkmark.seal",
-                               detail: "工作区干净，或只剩冲突文件（请用「解决冲突」）")
+                               detail: L10n.t("revert.empty.detail", "工作区干净，或只剩冲突文件（请用「解决冲突」）"))
             } else {
                 List {
                     ForEach(session.entries.filter { $0.kind != .ignored }) { entry in
@@ -137,9 +138,9 @@ struct RevertView: View {
                                      ? Palette.deletedText : .secondary)
             }
             Spacer()
-            Button("关闭") { dismiss() }
+            Button(L10n.t("common.close", "关闭")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
-            Button("还原所选") { confirm = true }
+            Button(L10n.t("revert.action.revertSelected", "还原所选")) { confirm = true }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.deletedText)
                 .disabled(session.phase.isBusy || session.checked.isEmpty)

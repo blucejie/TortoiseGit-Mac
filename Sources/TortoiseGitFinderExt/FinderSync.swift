@@ -1,3 +1,4 @@
+// l10n:ignore-file —— 本文件的中文只剩 DispatchJournal / NSLog 调度日志；界面文案在 MenuCatalog 与 BadgeImageCache
 import AppKit
 import FinderSync
 import TGitCore
@@ -52,6 +53,7 @@ final class FinderSync: FIFinderSync {
 
     override init() {
         super.init()
+        syncLanguageFromApp()
         registerBadges()
         reloadRegistry()
         startObserving()
@@ -73,6 +75,19 @@ final class FinderSync: FIFinderSync {
         if let badgeNotifyToken {
             DistributedNotificationCenter.default().removeObserver(badgeNotifyToken)
         }
+    }
+
+    // MARK: - 语言
+
+    /// 语言偏好由主 App 镜像到 App Group：扩展是沙盒进程，读不到 App 的 UserDefaults.standard。
+    /// 每次右键构建菜单前再读一次，切语言后不需要重启 Finder。
+    /// 返回语言是否发生变化——角标的无障碍文本是在注册时交给 Finder 的，变了要重注册。
+    @discardableResult
+    private func syncLanguageFromApp() -> Bool {
+        let before = L10n.languageCode
+        let raw = UserDefaults(suiteName: SharedChannel.appGroupID)?.string(forKey: L10n.defaultsKey)
+        L10n.setLanguage(raw == nil || raw == "system" ? nil : raw)
+        return before != L10n.languageCode
     }
 
     // MARK: - 角标注册
@@ -227,6 +242,7 @@ final class FinderSync: FIFinderSync {
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu {
+        if syncLanguageFromApp() { registerBadges() }
         let controller = FIFinderSyncController.default()
         let selection = controller.selectedItemURLs() ?? []
         let target = controller.targetedURL()
@@ -348,6 +364,7 @@ final class FinderSync: FIFinderSync {
     }
 
     private func runMenuSelfTest() {
+        if syncLanguageFromApp() { registerBadges() }
         guard let root = repoRoots.first else {
             DispatchJournal.append("自检：没有注册仓库，跳过", in: channel, source: "EXT")
             return
@@ -361,6 +378,9 @@ final class FinderSync: FIFinderSync {
                                      target: self,
                                      action: #selector(dispatch(_:)))
 
+        // 标题会随语言变，按「非顶层的提交项」取当前语言标题，别写死中文
+        let commitTitle = MenuCatalog.groups.flatMap(\.entries)
+            .first { $0.verb == .commit }?.title ?? "Commit…"
         var targetItem: NSMenuItem?
         var archiveNote = "归档失败"
         do {
@@ -371,13 +391,13 @@ final class FinderSync: FIFinderSync {
             if let restored = unarchiver.decodeObject(of: NSMenu.self,
                                                       forKey: NSKeyedArchiveRootObjectKey) {
                 archiveNote = "归档成功(\(data.count) 字节)"
-                targetItem = Self.findItem(titled: "提交…", in: restored)
+                targetItem = Self.findItem(titled: commitTitle, in: restored)
             }
         } catch {
             archiveNote = "归档抛错：\(error)"
         }
 
-        guard let item = targetItem ?? Self.findItem(titled: "提交…", in: menu) else {
+        guard let item = targetItem ?? Self.findItem(titled: commitTitle, in: menu) else {
             DispatchJournal.append("自检：\(archiveNote)，但找不到「提交…」菜单项", in: channel, source: "EXT")
             return
         }

@@ -45,26 +45,26 @@ final class IgnoreSession: DialogSession {
             gitignoreContent = (try? String(contentsOf: root.appendingPathComponent(".gitignore"), encoding: .utf8)) ?? ""
             if !useCustomPattern { pattern = suggestedPattern }
         } catch {
-            notice = Message(text: "读取状态失败", detail: (error as? GitError)?.description ?? "\(error)", isError: true)
+            notice = Message(text: L10n.t("ignore.error.loadFailed", "读取状态失败"), detail: (error as? GitError)?.description ?? "\(error)", isError: true)
         }
         isLoading = false
     }
 
     func apply() async {
         guard !selectedEntries.isEmpty else {
-            notice = Message(text: "先选择要忽略的文件", isError: true)
+            notice = Message(text: L10n.t("ignore.error.selectFirst", "先选择要忽略的文件"), isError: true)
             return
         }
         let rule = useCustomPattern ? pattern.trimmingCharacters(in: .whitespaces) : nil
-        let ok = await perform("写入 .gitignore（\(selectedEntries.count) 项）") {
+        let ok = await perform(L10n.t("ignore.action.apply", "写入 .gitignore（%d 项）", [selectedEntries.count])) {
             let messages = try await self.repository.ignore(entries: self.selectedEntries, pattern: rule)
             if !messages.isEmpty {
                 throw GitError.nonZeroExit(-1, messages.joined(separator: "\n"))
             }
-            return "规则：\(rule ?? self.suggestedPattern)"
+            return L10n.t("ignore.notice.rule", "规则：%@", [rule ?? self.suggestedPattern])
         }
         if ok {
-            succeed("已忽略 \(selectedEntries.count) 项")
+            succeed(L10n.t("ignore.notice.done", "已忽略 %d 项", [selectedEntries.count]))
             // 提交窗口等其他仓库窗口据此重新读状态，否则被忽略的文件还留在列表里
             NotificationCenter.default.post(name: .tgitIgnoreRulesChanged, object: root)
             await load()
@@ -82,8 +82,8 @@ struct IgnoreView: View {
 
     var body: some View {
         DialogScaffold(icon: "eye.slash",
-                       title: "忽略 — \(session.root.lastPathComponent)",
-                       subtitle: "写入 .gitignore") {
+                       title: L10n.t("ignore.title", "忽略 — %@", [session.root.lastPathComponent]),
+                       subtitle: L10n.t("ignore.subtitle", "写入 .gitignore")) {
             VStack(spacing: 0) {
                 if let notice = session.notice {
                     DialogNoticeBar(level: notice.isError ? .failure : .success,
@@ -93,21 +93,21 @@ struct IgnoreView: View {
                 controls
                 Divider()
                 if session.entries.isEmpty {
-                    EmptyHint(icon: "checkmark.circle", text: "没有可忽略的条目")
+                    EmptyHint(icon: "checkmark.circle", text: L10n.t("ignore.empty", "没有可忽略的条目"))
                 } else {
                     list
                 }
             }
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
-            Text("\(session.selectedPaths.count) 项已选")
+            Text(L10n.t("ignore.selected", "%d 项已选", [session.selectedPaths.count]))
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
             Spacer()
-            Button("忽略") { Task { await session.apply() } }
+            Button(L10n.t("verb.ignore", "忽略")) { Task { await session.apply() } }
                 .keyboardShortcut(.defaultAction)
                 .disabled(session.selectedPaths.isEmpty || session.busy)
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 720, minHeight: 540)
@@ -117,21 +117,24 @@ struct IgnoreView: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Toggle("使用自定义规则", isOn: $session.useCustomPattern)
+                Toggle(L10n.t("ignore.option.custom", "使用自定义规则"), isOn: $session.useCustomPattern)
                     .toggleStyle(.checkbox)
                     .font(TGType.font(10.5))
-                TextField(session.suggestedPattern.isEmpty ? "/路径" : session.suggestedPattern, text: $session.pattern)
+                TextField(session.suggestedPattern.isEmpty
+                              ? L10n.t("ignore.field.patternPlaceholder", "/路径")
+                              : session.suggestedPattern,
+                          text: $session.pattern)
                     .textFieldStyle(.roundedBorder)
                     .font(TGType.font(11, design: .monospaced))
                     .frame(width: 240)
                     .disabled(!session.useCustomPattern)
                 if !session.useCustomPattern && !session.suggestedPattern.isEmpty {
-                    Text("将写入：\(session.suggestedPattern)")
+                    Text(L10n.t("ignore.preview", "将写入：%@", [session.suggestedPattern]))
                         .font(TGType.font(9.5, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             }
-            Text("已跟踪的文件即使写了规则也不会生效，所以「忽略」会同时把它们从索引里移除（磁盘文件保留）。")
+            Text(L10n.t("ignore.hint", "已跟踪的文件即使写了规则也不会生效，所以「忽略」会同时把它们从索引里移除（磁盘文件保留）。"))
                 .font(TGType.font(9.5))
                 .foregroundStyle(.tertiary)
         }

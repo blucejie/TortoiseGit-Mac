@@ -128,6 +128,11 @@ final class SettingsSession: ObservableObject {
 
     var journalPath: String { DispatchJournal.url(in: channel).path }
 
+    /// 日志行是否算「失败」：派发日志由 Finder 扩展写入，仍是中文。
+    static func journalLineFailed(_ line: String) -> Bool {
+        line.contains("失败") || line.contains("抛错")   // l10n:ignore —— 匹配扩展写的中文调度日志
+    }
+
     func refreshJournal() {
         journalLines = DispatchJournal.tail(60, in: channel)
     }
@@ -165,7 +170,7 @@ final class SettingsSession: ObservableObject {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard let self else { return }
             self.refreshJournal()
-            let fresh = self.journalLines.suffix(4).contains { $0.contains("自检") }
+            let fresh = self.journalLines.suffix(4).contains { $0.contains("自检") }   // l10n:ignore —— 匹配扩展写的中文调度日志
             if fresh {
                 self.diagnosticsNote = L10n.t("settings.diag.done", "自检已完成：链路正常，末尾可在日志里看到派发与打开窗口的记录。")
             } else {
@@ -181,13 +186,13 @@ struct SettingsView: View {
     @State private var tab = Tab.general
 
     enum Tab: String, CaseIterable, Identifiable {
-        case identity = "身份"
-        case general = "通用"
-        case repos = "仓库"
-        case diff = "差异"
-        case extensionState = "Finder 扩展"
-        case diagnostics = "诊断"
-        case about = "关于"
+        case identity
+        case general
+        case repos
+        case diff
+        case extensionState
+        case diagnostics
+        case about
         var id: String { rawValue }
 
         var title: String {
@@ -736,6 +741,20 @@ struct SettingsView: View {
 
     private var diagnosticsPane: some View {
         VStack(alignment: .leading, spacing: 10) {
+            diagnosticsTitle
+            diagnosticsButtons
+            diagnosticsNote
+            Divider()
+            diagnosticsJournalHeader
+            diagnosticsJournal
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { session.refreshJournal() }
+    }
+
+    @ViewBuilder
+    private var diagnosticsTitle: some View {
             Text(L10n.t("settings.diag.title", "右键菜单链路诊断"))
                 .font(TGType.font(13, weight: .semibold))
             Text(L10n.t("settings.diag.intro", "右键菜单的点击发生在扩展进程里，窗口却开在主 App 里，中间隔着两道系统边界。任何一道断了，你看到的现象都一样：点了没反应。这里的日志把两端的每一步都记了下来。"))
@@ -743,6 +762,9 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+    }
+
+    private var diagnosticsButtons: some View {
             HStack(spacing: 8) {
                 Button(L10n.t("settings.diag.selfTest", "运行菜单自检")) { session.requestMenuSelfTest() }
                 Button(L10n.t("common.refresh", "刷新")) { session.refreshJournal() }
@@ -750,7 +772,10 @@ struct SettingsView: View {
                 Button(L10n.t("settings.diag.reveal", "在访达中显示")) { session.revealJournalInFinder() }
             }
             .controlSize(.small)
+    }
 
+    @ViewBuilder
+    private var diagnosticsNote: some View {
             if let note = session.diagnosticsNote {
                 Text(note)
                     .font(TGType.font(10.5))
@@ -758,8 +783,9 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Divider()
+    }
 
+    private var diagnosticsJournalHeader: some View {
             HStack(spacing: 6) {
                 Text(L10n.t("settings.diag.journal", "派发日志"))
                     .font(TGType.font(11, weight: .semibold))
@@ -774,34 +800,39 @@ struct SettingsView: View {
                     .foregroundStyle(.tertiary)
             }
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    ForEach(Array(session.journalLines.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(TGType.font(9.5, design: .monospaced))
-                            .foregroundStyle(line.contains("失败") || line.contains("抛错")
-                                             ? Palette.deletedText
-                                             : Color.primary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if session.journalLines.isEmpty {
-                        Text(L10n.t("settings.diag.noRecords", "（还没有记录）"))
-                            .font(TGType.font(10))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
+    }
+
+    private var diagnosticsJournal: some View {
+        ScrollView {
+            diagnosticsJournalList
                 .padding(6)
-            }
-            .frame(minHeight: 170)
-            .background(RoundedRectangle(cornerRadius: 6)
-                .fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 6)
-                .stroke(Color(nsColor: .separatorColor), lineWidth: 1))
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { session.refreshJournal() }
+        .frame(minHeight: 170)
+        .background(RoundedRectangle(cornerRadius: 6)
+            .fill(Color(nsColor: .textBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 6)
+            .stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+    }
+
+    private var diagnosticsJournalList: some View {
+        LazyVStack(alignment: .leading, spacing: 1) {
+            ForEach(Array(session.journalLines.enumerated()), id: \.offset) { _, line in
+                journalRow(line)
+            }
+            if session.journalLines.isEmpty {
+                Text(L10n.t("settings.diag.noRecords", "（还没有记录）"))
+                    .font(TGType.font(10))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private func journalRow(_ line: String) -> some View {
+        Text(line)
+            .font(TGType.font(9.5, design: .monospaced))
+            .foregroundStyle(SettingsSession.journalLineFailed(line) ? Palette.deletedText : Color.primary)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var aboutPane: some View {
@@ -820,7 +851,7 @@ struct SettingsView: View {
                     color: .secondary)
                 row(L10n.t("settings.about.build", "构建"), Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—",
                     color: .secondary)
-                row("共享通道", session.channel.tier.rawValue, color: .secondary)
+                row(L10n.t("settings.ext.channel", "共享通道"), session.channel.tier.rawValue, color: .secondary)
                 row(L10n.t("settings.about.channelPath", "通道位置"), session.channel.root.path, color: .secondary)
 
                 Divider()

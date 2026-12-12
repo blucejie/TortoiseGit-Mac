@@ -1,4 +1,5 @@
 import SwiftUI
+import TGitCore
 
 /// 差异视图的滚动位置。单独成对象，避免每一帧滚动都把整个差异视图的 body 重算一遍。
 @MainActor
@@ -79,7 +80,7 @@ struct DiffLocatorBar: View {
                         state.scroll(toFraction: value.location.y / height)
                     }
             )
-            .help("拖动跳到文件任意位置；蓝色小横线是差异块")
+            .help(L10n.t("diff.locator.help", "拖动跳到文件任意位置；蓝色小横线是差异块"))
         }
         .frame(width: Self.width)
     }
@@ -110,9 +111,9 @@ struct DiffCollapsedRowView: View {
             HStack(spacing: 6) {
                 Image(systemName: "ellipsis")
                     .font(TGType.font(9))
-                Text("\(count) 行未改动")
+                Text(L10n.t("diff.collapsed.count", "%d 行未改动", [count]))
                     .font(TGType.font(10.5))
-                Text("展开")
+                Text(L10n.t("diff.collapsed.expand", "展开"))
                     .font(TGType.font(10))
                     .foregroundStyle(.secondary)
             }
@@ -124,6 +125,6 @@ struct DiffCollapsedRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("这段内容没有改动，已折叠；点击展开")
+        .help(L10n.t("diff.collapsed.help", "这段内容没有改动，已折叠；点击展开"))
     }
 }

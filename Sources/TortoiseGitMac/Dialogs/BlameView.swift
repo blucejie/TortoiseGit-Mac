@@ -12,7 +12,7 @@ final class BlameSession: ObservableObject {
     @Published private(set) var summary: BlameSummary = BlameSummary.make(from: [])
     @Published private(set) var isLoading = false
     @Published private(set) var errorText: String?
-    @Published private(set) var revisionLabel = "工作区"
+    @Published private(set) var revisionLabel = L10n.t("blame.revision.worktree", "工作区")
     @Published var filter = ""
     @Published var selectedLine: BlameLine?
 
@@ -24,7 +24,7 @@ final class BlameSession: ObservableObject {
         self.repository = repository
         self.path = path
         self.revision = revision
-        self.revisionLabel = revision ?? "工作区"
+        self.revisionLabel = revision ?? L10n.t("blame.revision.worktree", "工作区")
     }
 
     var displayName: String { (path as NSString).lastPathComponent }
@@ -47,7 +47,7 @@ final class BlameSession: ObservableObject {
             lines = result
             summary = .make(from: result)
             if result.isEmpty {
-                errorText = "这个文件还没有逐行归属信息（可能尚未提交）"
+                errorText = L10n.t("blame.error.noBlame", "这个文件还没有逐行归属信息（可能尚未提交）")
             }
         } catch {
             errorText = (error as? GitError)?.description ?? String(describing: error)
@@ -80,14 +80,14 @@ struct BlameView: View {
 
     var body: some View {
         DialogScaffold(icon: "text.magnifyingglass",
-                       title: "逐行归属 — \(session.displayName)",
+                       title: L10n.t("blame.title", "逐行归属 — %@", [session.displayName]),
                        subtitle: summaryText) {
             VStack(spacing: 0) {
                 toolbar
                 Divider()
                 if let error = session.errorText, session.lines.isEmpty {
                     EmptyHint(icon: "questionmark.text.page", text: error,
-                              detail: "可以先用「提交」把这个文件纳入版本控制")
+                              detail: L10n.t("blame.empty.hint", "可以先用「提交」把这个文件纳入版本控制"))
                 } else {
                     lineList
                 }
@@ -100,17 +100,17 @@ struct BlameView: View {
                 }
             }
         } footer: {
-            Text("\(session.lines.count) 行 · \(session.summary.authors.count) 位作者")
+            Text(L10n.t("blame.footer.summary", "%d 行 · %d 位作者", [session.lines.count, session.summary.authors.count]))
                 .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
             if let selected = session.selectedLine {
-                Text("第 \(selected.id) 行 · \(selected.shortSha)")
+                Text(L10n.t("blame.footer.selected", "第 %d 行 · %@", [selected.id, selected.shortSha]))
                     .font(TGType.font(10, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
             Spacer()
             if session.isLoading { ProgressView().controlSize(.small) }
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 820, minHeight: 560)
@@ -118,16 +118,16 @@ struct BlameView: View {
     }
 
     private var summaryText: String {
-        guard !session.lines.isEmpty else { return "读取中…" }
-        var parts = ["\(session.lines.count) 行"]
+        guard !session.lines.isEmpty else { return L10n.t("blame.loading", "读取中…") }
+        var parts = [L10n.t("blame.summary.lines", "%d 行", [session.lines.count])]
         if let top = session.summary.authors.first {
-            parts.append("主要作者 \(top.name) \(top.count) 行")
+            parts.append(L10n.t("blame.summary.topAuthor", "主要作者 %@ %d 行", [top.name, top.count]))
         }
         if let latest = session.summary.latest {
-            parts.append("最近修改 \(Self.relative(latest))")
+            parts.append(L10n.t("blame.summary.latest", "最近修改 %@", [Self.relative(latest)]))
         }
         if session.summary.uncommittedLines > 0 {
-            parts.append("\(session.summary.uncommittedLines) 行未提交")
+            parts.append(L10n.t("blame.summary.uncommitted", "%d 行未提交", [session.summary.uncommittedLines]))
         }
         return parts.joined(separator: " · ")
     }
@@ -137,7 +137,7 @@ struct BlameView: View {
             Image(systemName: "magnifyingglass")
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
-            TextField("按作者、内容或提交号过滤", text: $session.filter)
+            TextField(L10n.t("blame.filter.placeholder", "按作者、内容或提交号过滤"), text: $session.filter)
                 .textFieldStyle(.plain)
                 .font(TGType.font(11))
                 .frame(width: 220)
@@ -150,14 +150,14 @@ struct BlameView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
-                .help("清除过滤条件")
-                .accessibilityLabel("清除过滤条件")
+                .help(L10n.t("blame.filter.clear", "清除过滤条件"))
+                .accessibilityLabel(L10n.t("blame.filter.clear", "清除过滤条件"))
             }
             Spacer()
             Text(session.revisionLabel)
                 .font(TGType.font(10, design: .monospaced))
                 .foregroundStyle(.secondary)
-            Button("在编辑器中打开") {
+            Button(L10n.t("blame.action.openInEditor", "在编辑器中打开")) {
                 NSWorkspace.shared.open(session.root.appendingPathComponent(session.path))
             }
             .controlSize(.small)
@@ -192,7 +192,7 @@ struct BlameView: View {
                 .padding(.trailing, 6)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(line.isUncommitted ? "未提交" : line.author)
+                Text(line.isUncommitted ? L10n.t("blame.line.uncommitted", "未提交") : line.author)
                     .font(TGType.font(9.5, weight: .medium))
                     .foregroundStyle(line.isUncommitted ? Color.orange : session.color(for: line.author))
                     .lineLimit(1)
@@ -220,10 +220,10 @@ struct BlameView: View {
         .contentShape(Rectangle())
         .onTapGesture { session.selectedLine = line }
         .contextMenu {
-            Button("复制这一行") { session.copyLine(line) }
+            Button(L10n.t("blame.menu.copyLine", "复制这一行")) { session.copyLine(line) }
             if !line.isUncommitted {
-                Button("显示提交 \(line.shortSha) 的差异") { session.showCommit(line) }
-                Button("复制提交号") {
+                Button(L10n.t("blame.menu.showCommit", "显示提交 %@ 的差异", [line.shortSha])) { session.showCommit(line) }
+                Button(L10n.t("log.menu.copyHash", "复制提交号")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(line.sha, forType: .string)
                 }
@@ -233,7 +233,8 @@ struct BlameView: View {
 
     static func relative(_ date: Date) -> String {
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
+        // 跟随界面语言：写死 zh_CN 会在英文界面里产出「3 分钟前」
+        formatter.locale = L10n.locale
         formatter.unitsStyle = .short
         return formatter.localizedString(for: date, relativeTo: Date())
     }

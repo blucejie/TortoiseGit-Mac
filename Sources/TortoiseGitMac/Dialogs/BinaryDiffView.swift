@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// 二进制文件的差异视图。
@@ -46,11 +47,14 @@ struct BinaryDiffView: View {
                     BinaryHexScrollView(model: model, items: items, scrollTarget: scrollTarget)
                 }
             } else if state.isBinaryLoading {
-                EmptyStateView(text: "正在读取二进制内容…", systemImage: "doc.zipper")
+                EmptyStateView(text: L10n.t("diff.binary.loading", "正在读取二进制内容…"),
+                               systemImage: "doc.zipper")
             } else if let errorText = state.binaryErrorText {
-                EmptyStateView(text: "无法读取二进制内容", systemImage: "exclamationmark.triangle", detail: errorText)
+                EmptyStateView(text: L10n.t("diff.binary.loadFailed", "无法读取二进制内容"),
+                               systemImage: "exclamationmark.triangle", detail: errorText)
             } else {
-                EmptyStateView(text: "二进制文件，无法显示逐行差异", systemImage: "doc.zipper")
+                EmptyStateView(text: L10n.t("diff.binary.notLineDiff", "二进制文件，无法显示逐行差异"),
+                               systemImage: "doc.zipper")
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
@@ -71,16 +75,16 @@ struct BinaryDiffView: View {
             Button { jump(by: -1) } label: {
                 Image(systemName: "chevron.up.circle")
             }
-            .help("上一处差异")
-            .accessibilityLabel("上一处差异")
+            .help(L10n.t("diff.binary.previousChange", "上一处差异"))
+            .accessibilityLabel(L10n.t("diff.binary.previousChange", "上一处差异"))
             .keyboardShortcut(.upArrow, modifiers: .option)
             .disabled(changeRows.count < 2)
 
             Button { jump(by: 1) } label: {
                 Image(systemName: "chevron.down.circle")
             }
-            .help("下一处差异")
-            .accessibilityLabel("下一处差异")
+            .help(L10n.t("diff.binary.nextChange", "下一处差异"))
+            .accessibilityLabel(L10n.t("diff.binary.nextChange", "下一处差异"))
             .keyboardShortcut(.downArrow, modifiers: .option)
             .disabled(changeRows.isEmpty)
 
@@ -94,26 +98,26 @@ struct BinaryDiffView: View {
                 Divider().frame(height: 14)
 
                 Picker("", selection: $showsHex) {
-                    Text("图像").tag(false)
-                    Text("十六进制").tag(true)
+                    Text(L10n.t("diff.binary.viewMode.image", "图像")).tag(false)
+                    Text(L10n.t("diff.binary.viewMode.hex", "十六进制")).tag(true)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 150)
-                .help("图像文件可以直接看图，也可以切回逐字节对照")
+                .help(L10n.t("diff.binary.viewMode.help", "图像文件可以直接看图，也可以切回逐字节对照"))
             }
 
             Spacer(minLength: 0)
 
-            Toggle("仅显示差异处", isOn: $showsChangesOnly)
-                .help("只铺出有差异的字节及其前后两行，其余以「已省略」占位")
+            Toggle(L10n.t("diff.binary.changesOnly", "仅显示差异处"), isOn: $showsChangesOnly)
+                .help(L10n.t("diff.binary.changesOnly.help", "只铺出有差异的字节及其前后两行，其余以「已省略」占位"))
 
-            TextField("偏移：0x1A 或十进制", text: $jumpText)
+            TextField(L10n.t("diff.binary.offset.placeholder", "偏移：0x1A 或十进制"), text: $jumpText)
                 .textFieldStyle(.roundedBorder)
                 .font(TGType.font(10.5, design: .monospaced))
                 .frame(width: 150)
                 .onSubmit { jumpToOffset() }
-                .help("输入字节偏移后按回车跳转")
+                .help(L10n.t("diff.binary.offset.placeholderHelp", "输入字节偏移后按回车跳转"))
         }
         .controlSize(.small)
         .toggleStyle(.checkbox)
@@ -125,8 +129,8 @@ struct BinaryDiffView: View {
 
     private var positionText: String {
         guard let model else { return "" }
-        if model.isIdentical { return "无差异" }
-        guard !changeRows.isEmpty else { return "无差异" }
+        if model.isIdentical { return L10n.t("diff.view.noChanges", "无差异") }
+        guard !changeRows.isEmpty else { return L10n.t("diff.view.noChanges", "无差异") }
         return "\(currentChange + 1) / \(changeRows.count)"
     }
 
@@ -155,7 +159,9 @@ struct BinaryDiffView: View {
             return
         }
         guard offset < BinaryDiffModel.maxDisplayBytes else {
-            jumpText = "超过 \(ByteCountFormatter.string(fromByteCount: Int64(BinaryDiffModel.maxDisplayBytes), countStyle: .file)) 的部分不铺出"
+            jumpText = L10n.t("diff.binary.offsetTooLarge", "超过 %@ 的部分不铺出",
+                              [ByteCountFormatter.string(fromByteCount: Int64(BinaryDiffModel.maxDisplayBytes),
+                                                         countStyle: .file)])
             return
         }
         // 任意偏移不一定在「仅显示差异处」的范围内
@@ -242,11 +248,13 @@ struct BinaryDiffView: View {
     private func summary(_ model: BinaryDiffModel) -> some View {
         VStack(spacing: 7) {
             HStack(alignment: .top, spacing: 0) {
-                infoColumn(title: "旧版本（左）", info: model.leftInfo, exists: model.hasBytes(on: .old))
+                infoColumn(title: L10n.t("diff.binary.summary.oldTitle", "旧版本（左）"),
+                           info: model.leftInfo, exists: model.hasBytes(on: .old))
                 Rectangle()
                     .fill(Color(nsColor: .separatorColor))
                     .frame(width: 1)
-                infoColumn(title: "新版本（右）", info: model.rightInfo, exists: model.hasBytes(on: .new))
+                infoColumn(title: L10n.t("diff.binary.summary.newTitle", "新版本（右）"),
+                           info: model.rightInfo, exists: model.hasBytes(on: .new))
             }
             .fixedSize(horizontal: false, vertical: true)
 
@@ -275,7 +283,7 @@ struct BinaryDiffView: View {
                     .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
             } else {
-                Text("（不存在）")
+                Text(L10n.t("diff.binary.info.absent", "（不存在）"))
                     .font(TGType.font(11.5))
                     .foregroundStyle(.tertiary)
             }
@@ -290,11 +298,13 @@ struct BinaryDiffView: View {
     private func imageContent(_ model: BinaryDiffModel) -> some View {
         ScrollView([.vertical, .horizontal]) {
             HStack(alignment: .top, spacing: 0) {
-                imagePane(title: "旧版本", image: leftImage, info: model.leftInfo, exists: model.hasBytes(on: .old))
+                imagePane(title: L10n.t("diff.binary.image.oldTitle", "旧版本"),
+                          image: leftImage, info: model.leftInfo, exists: model.hasBytes(on: .old))
                 Rectangle()
                     .fill(Color(nsColor: .separatorColor))
                     .frame(width: 1)
-                imagePane(title: "新版本", image: rightImage, info: model.rightInfo, exists: model.hasBytes(on: .new))
+                imagePane(title: L10n.t("diff.binary.image.newTitle", "新版本"),
+                          image: rightImage, info: model.rightInfo, exists: model.hasBytes(on: .new))
             }
             .frame(minWidth: 640, alignment: .top)
             .padding(.vertical, 12)
@@ -310,15 +320,18 @@ struct BinaryDiffView: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity)
                     .frame(maxHeight: 420)
-                    .accessibilityLabel("\(title)图像")
+                    .accessibilityLabel(L10n.t("diff.binary.image.accessibilityLabel", "%@图像", [title]))
                 if let representation = image.representations.first {
-                    Text("\(representation.pixelsWide) × \(representation.pixelsHigh) 像素")
+                    Text(L10n.t("diff.binary.image.pixelSize", "%d × %d 像素",
+                                [representation.pixelsWide, representation.pixelsHigh]))
                         .font(TGType.font(10, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
             } else {
-                Text(exists ? "无法预览这个格式，请切换到十六进制查看" : "该版本中不存在")
+                Text(exists
+                     ? L10n.t("diff.binary.image.unpreviewable", "无法预览这个格式，请切换到十六进制查看")
+                     : L10n.t("diff.binary.image.absent", "该版本中不存在"))
                     .font(TGType.font(11))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 120)
@@ -434,7 +447,7 @@ private struct BinaryHexRowView: View {
                 .foregroundStyle(.tertiary)
                 .frame(width: Self.offsetWidth - 10, alignment: .trailing)
                 .padding(.trailing, 10)
-                .help("字节偏移：\(offset)")
+                .help(L10n.t("diff.binary.offset.help", "字节偏移：%d", [offset]))
 
             HStack(spacing: 0) {
                 Text(hexText(side, highlight: highlight))
@@ -493,7 +506,10 @@ private struct BinarySkippedRowView: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "ellipsis")
-            Text("已省略 \(ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file))（偏移 \(String(format: "0x%X", offset)) 起）")
+            Text(L10n.t("diff.binary.skipped",
+                        "已省略 %@（偏移 %@ 起）",
+                        [ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file),
+                         String(format: "0x%X", offset)]))
                 .lineLimit(1)
             Spacer(minLength: 0)
         }

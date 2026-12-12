@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 // MARK: - 搁置（Shelve）
 
@@ -86,12 +87,13 @@ extension GitRepository {
     @discardableResult
     public func shelve(name: String, paths: [String]? = nil) async throws -> GitResult {
         let cleanName = name.trimmingCharacters(in: .whitespaces)
-        guard !cleanName.isEmpty else { throw ShelveError("货架名字不能为空") }
+        guard !cleanName.isEmpty else { throw ShelveError(L10n.t("shelve.error.emptyName", "货架名字不能为空")) }
         if cleanName.contains("/") || cleanName.contains("\\") {
-            throw ShelveError("货架名字不能包含路径分隔符")
+            throw ShelveError(L10n.t("shelve.error.pathSeparator", "货架名字不能包含路径分隔符"))
         }
         if shelves().contains(where: { $0.name == cleanName }) {
-            throw ShelveError("已有同名的货架「\(cleanName)」，换一个名字或先删除它")
+            throw ShelveError(L10n.t("shelve.error.duplicate",
+                                     "已有同名的货架「%@」，换一个名字或先删除它", [cleanName]))
         }
 
         var args = ["--no-optional-locks", "diff", "HEAD", "--binary", "--full-index"]
@@ -104,7 +106,7 @@ extension GitRepository {
         }
         let patch = diff.stdoutText
         guard !patch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ShelveError("没有可搁置的改动（工作区与上次提交一致）")
+            throw ShelveError(L10n.t("shelve.error.nothing", "没有可搁置的改动（工作区与上次提交一致）"))
         }
 
         let dir = shelvesRoot
@@ -134,7 +136,7 @@ extension GitRepository {
     public func unshelve(name: String) async throws -> GitResult {
         let fileURL = shelvesRoot.appendingPathComponent("\(name).patch")
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            throw ShelveError("找不到货架「\(name)」")
+            throw ShelveError(L10n.t("shelve.error.notFound", "找不到货架「%@」", [name]))
         }
         return try await executor.run(
             ["apply", "--3way", "--binary", "--whitespace=nowarn", fileURL.path],
@@ -145,12 +147,12 @@ extension GitRepository {
     public func deleteShelve(name: String) async throws -> GitResult {
         let fileURL = shelvesRoot.appendingPathComponent("\(name).patch")
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            throw ShelveError("找不到货架「\(name)」")
+            throw ShelveError(L10n.t("shelve.error.notFound", "找不到货架「%@」", [name]))
         }
         do {
             try FileManager.default.removeItem(at: fileURL)
         } catch {
-            throw ShelveError("删除失败：\(error.localizedDescription)")
+            throw ShelveError(L10n.t("shelve.error.deleteFailed", "删除失败：%@", [error.localizedDescription]))
         }
         return GitResult.empty
     }

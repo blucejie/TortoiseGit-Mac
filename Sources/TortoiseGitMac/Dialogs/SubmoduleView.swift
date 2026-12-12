@@ -33,7 +33,7 @@ final class SubmoduleSession: DialogSession {
         do {
             submodules = try await repository.submodules()
         } catch {
-            notice = Message(text: "读取子模块失败", detail: (error as? GitError)?.description ?? "\(error)", isError: true)
+            notice = Message(text: L10n.t("submodule.error.loadFailed", "读取子模块失败"), detail: (error as? GitError)?.description ?? "\(error)", isError: true)
         }
         isLoading = false
         if selectedPath == nil || !submodules.contains(where: { $0.path == selectedPath }) {
@@ -43,37 +43,37 @@ final class SubmoduleSession: DialogSession {
     }
 
     func updateAll() async {
-        let ok = await perform("初始化并更新全部子模块") {
+        let ok = await perform(L10n.t("submodule.action.updateAll", "初始化并更新全部子模块")) {
             let result = try await self.repository.updateSubmodules()
             let output = result.stdoutText + result.stderr
             if result.exitCode != 0 { throw GitError.nonZeroExit(result.exitCode, output) }
             return output
         }
-        if ok { succeed("子模块已更新") }
+        if ok { succeed(L10n.t("submodule.notice.updated", "子模块已更新")) }
         await load()
     }
 
     func syncAll() async {
-        let ok = await perform("同步子模块 URL") {
+        let ok = await perform(L10n.t("submodule.action.sync", "同步子模块 URL")) {
             let result = try await self.repository.syncSubmodules()
             guard result.exitCode == 0 else { throw GitError.nonZeroExit(result.exitCode, result.stderr) }
             return result.stderr
         }
-        if ok { succeed("URL 已同步") }
+        if ok { succeed(L10n.t("submodule.notice.synced", "URL 已同步")) }
     }
 
     func add() async {
         let url = newURL.trimmingCharacters(in: .whitespaces)
         var path = newPath.trimmingCharacters(in: .whitespaces)
         guard !url.isEmpty else {
-            notice = Message(text: "仓库地址不能为空", isError: true)
+            notice = Message(text: L10n.t("submodule.error.urlRequired", "仓库地址不能为空"), isError: true)
             return
         }
         if path.isEmpty {
             // 与 git 一致：默认取仓库名去掉 .git
             path = (url as NSString).lastPathComponent.replacingOccurrences(of: ".git", with: "")
         }
-        let ok = await perform("添加子模块 \(path)") {
+        let ok = await perform(L10n.t("submodule.action.add", "添加子模块 %@", [path])) {
             let result = try await self.repository.addSubmodule(url: url, path: path,
                                                                  branch: self.newBranch.isEmpty ? nil : self.newBranch)
             let output = result.stdoutText + result.stderr
@@ -81,7 +81,7 @@ final class SubmoduleSession: DialogSession {
             return output
         }
         if ok {
-            succeed("已添加子模块 \(path)")
+            succeed(L10n.t("submodule.notice.added", "已添加子模块 %@", [path]))
             newURL = ""
             newPath = ""
             newBranch = ""
@@ -90,12 +90,12 @@ final class SubmoduleSession: DialogSession {
     }
 
     func deinitSubmodule(_ entry: SubmoduleEntry) async {
-        let ok = await perform("反初始化 \(entry.path)") {
+        let ok = await perform(L10n.t("submodule.action.deinit", "反初始化 %@", [entry.path])) {
             let result = try await self.repository.deinitSubmodule(path: entry.path)
             guard result.exitCode == 0 else { throw GitError.nonZeroExit(result.exitCode, result.stderr) }
             return result.stderr
         }
-        if ok { succeed("已反初始化（.gitmodules 里的记录保留，可随时重新初始化）") }
+        if ok { succeed(L10n.t("submodule.notice.deinit", "已反初始化（.gitmodules 里的记录保留，可随时重新初始化）")) }
         await load()
     }
 
@@ -105,7 +105,9 @@ final class SubmoduleSession: DialogSession {
         if FileManager.default.fileExists(atPath: url.path) {
             NSWorkspace.shared.open(url)
         } else {
-            notice = Message(text: "子模块目录还不存在", detail: "先点「更新全部」初始化它", isError: true)
+            notice = Message(text: L10n.t("submodule.error.dirMissing", "子模块目录还不存在"),
+                             detail: L10n.t("submodule.error.dirMissingDetail", "先点「更新全部」初始化它"),
+                             isError: true)
         }
     }
 }
@@ -121,7 +123,7 @@ extension SubmoduleSession {
         case head
 
         var id: String { rawValue }
-        var label: String { self == .index ? "索引" : "HEAD" }
+        var label: String { self == .index ? L10n.t("submodule.base.index", "索引") : "HEAD" }
         /// 直接交给 git 的版本说明：`:` 在 rev-parse 里就是索引
         var revision: String { self == .index ? ":" : "HEAD" }
     }
@@ -151,7 +153,7 @@ extension SubmoduleSession {
     /// 把子模块检出到索引里记录的提交（等价于 `git submodule update -- <path>`）
     func updateToRecorded() async {
         guard let path = selectedPath else { return }
-        let ok = await perform("把 \(path) 更新到索引记录的提交") {
+        let ok = await perform(L10n.t("submodule.action.updateToIndex", "把 %@ 更新到索引记录的提交", [path])) {
             let result = try await self.repository.runRawGit(
                 ["submodule", "update", "--init", "--", path], timeout: 900)
             let output = result.stdoutText + result.stderr
@@ -159,7 +161,7 @@ extension SubmoduleSession {
             return output
         }
         if ok {
-            succeed("已把 \(path) 更新到索引记录的提交")
+            succeed(L10n.t("submodule.notice.updatedToIndex", "已把 %@ 更新到索引记录的提交", [path]))
             await loadDiff()
         }
     }
@@ -167,7 +169,7 @@ extension SubmoduleSession {
     func copy(_ text: String, label: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        notice = Message(text: "已复制\(label)", detail: text)
+        notice = Message(text: L10n.t("submodule.notice.copied", "已复制%@", [label]), detail: text)
     }
 }
 
@@ -176,8 +178,8 @@ struct SubmoduleView: View {
 
     var body: some View {
         DialogScaffold(icon: "shippingbox",
-                       title: "子模块 — \(session.root.lastPathComponent)",
-                       subtitle: "\(session.submodules.count) 个") {
+                       title: L10n.t("submodule.title", "子模块 — %@", [session.root.lastPathComponent]),
+                       subtitle: L10n.t("submodule.subtitle", "%d 个", [session.submodules.count])) {
             VStack(spacing: 0) {
                 if let notice = session.notice {
                     DialogNoticeBar(level: notice.isError ? .failure : .success,
@@ -187,8 +189,10 @@ struct SubmoduleView: View {
                 addBar
                 Divider()
                 if session.submodules.isEmpty {
-                    EmptyHint(icon: "shippingbox", text: "没有子模块",
-                              detail: "子模块把一个 git 仓库嵌在另一个仓库的子目录里")
+                    EmptyHint(icon: "shippingbox",
+                              text: L10n.t("submodule.empty.none", "没有子模块"),
+                              detail: L10n.t("submodule.empty.noneDetail",
+                                             "子模块把一个 git 仓库嵌在另一个仓库的子目录里"))
                 } else {
                     HSplitView {
                         list.frame(minWidth: 240, idealWidth: 300, maxWidth: 420)
@@ -201,15 +205,15 @@ struct SubmoduleView: View {
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
             Spacer()
-            Button("反初始化") {
+            Button(L10n.t("submodule.button.deinit", "反初始化")) {
                 if let entry = session.selected { Task { await session.deinitSubmodule(entry) } }
             }
             .disabled(session.selected == nil)
-            Button("同步 URL") { Task { await session.syncAll() } }
+            Button(L10n.t("submodule.button.sync", "同步 URL")) { Task { await session.syncAll() } }
                 .disabled(session.submodules.isEmpty)
-            Button("更新全部") { Task { await session.updateAll() } }
+            Button(L10n.t("submodule.button.updateAll", "更新全部")) { Task { await session.updateAll() } }
                 .disabled(session.submodules.isEmpty)
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 900, minHeight: 600)
@@ -228,15 +232,15 @@ struct SubmoduleView: View {
                 Image(systemName: "plus.circle")
                     .font(TGType.font(11))
                     .foregroundStyle(.secondary)
-                TextField("仓库地址（URL 或本地路径）", text: $session.newURL)
+                TextField(L10n.t("submodule.placeholder.url", "仓库地址（URL 或本地路径）"), text: $session.newURL)
                     .textFieldStyle(.roundedBorder)
-                TextField("放到哪个子目录", text: $session.newPath)
+                TextField(L10n.t("submodule.placeholder.path", "放到哪个子目录"), text: $session.newPath)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 140)
-                TextField("分支（可选）", text: $session.newBranch)
+                TextField(L10n.t("submodule.placeholder.branch", "分支（可选）"), text: $session.newBranch)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 100)
-                Button("添加") { Task { await session.add() } }
+                Button(L10n.t("verb.add", "添加")) { Task { await session.add() } }
                     .disabled(session.newURL.trimmingCharacters(in: .whitespaces).isEmpty || session.busy)
             }
         }
@@ -288,11 +292,15 @@ struct SubmoduleView: View {
         .onTapGesture { session.select(entry.path) }
         .onTapGesture(count: 2) { session.reveal(entry) }
         .contextMenu {
-            Button("在 Finder 中打开") { session.reveal(entry) }
-            Button("复制路径") { session.copy(entry.path, label: "路径") }
-            Button("复制提交") { session.copy(entry.hash, label: "提交 hash") }
+            Button(L10n.t("workbench.action.reveal", "在 Finder 中打开")) { session.reveal(entry) }
+            Button(L10n.t("submodule.menu.copyPath", "复制路径")) {
+                session.copy(entry.path, label: L10n.t("submodule.copyLabel.path", "路径"))
+            }
+            Button(L10n.t("submodule.menu.copyCommit", "复制提交")) {
+                session.copy(entry.hash, label: L10n.t("submodule.copyLabel.commit", "提交 hash"))
+            }
             Divider()
-            Button("反初始化…") { Task { await session.deinitSubmodule(entry) } }
+            Button(L10n.t("submodule.menu.deinit", "反初始化…")) { Task { await session.deinitSubmodule(entry) } }
         }
     }
 
@@ -303,8 +311,9 @@ struct SubmoduleView: View {
             detailHeader
             Divider()
             if session.selectedPath == nil {
-                EmptyHint(icon: "arrow.left.arrow.right", text: "选一个子模块",
-                          detail: "左边点一下子模块，这里显示它两侧提交的差异")
+                EmptyHint(icon: "arrow.left.arrow.right",
+                          text: L10n.t("submodule.detail.empty", "选一个子模块"),
+                          detail: L10n.t("submodule.detail.emptyDetail", "左边点一下子模块，这里显示它两侧提交的差异"))
             } else if let diff = session.diff {
                 detailBody(diff)
             } else {
@@ -321,20 +330,20 @@ struct SubmoduleView: View {
             Image(systemName: "arrow.left.arrow.right")
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
-            Text(session.selectedPath ?? "差异详情")
+            Text(session.selectedPath ?? L10n.t("submodule.detail.header", "差异详情"))
                 .font(TGType.font(11, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
             if let diff = session.diff, diff.isDirty {
-                Label("工作区有改动", systemImage: "pencil.circle.fill")
+                Label(L10n.t("submodule.detail.dirty", "工作区有改动"), systemImage: "pencil.circle.fill")
                     .font(TGType.font(9))
                     .foregroundStyle(.orange)
-                    .help("子模块自己的工作区里有未提交的改动，这部分差异不属于主仓库")
+                    .help(L10n.t("submodule.detail.dirtyHelp", "子模块自己的工作区里有未提交的改动，这部分差异不属于主仓库"))
             }
             Spacer()
             Picker("", selection: $session.baseRevision) {
                 ForEach(SubmoduleSession.BaseRevision.allCases) { revision in
-                    Text("基准：\(revision.label)").tag(revision)
+                    Text(L10n.t("submodule.baseFormat", "基准：%@", [revision.label])).tag(revision)
                 }
             }
             .pickerStyle(.segmented)
@@ -350,17 +359,17 @@ struct SubmoduleView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 8) {
-                    commitCard(title: "基准 · \(diff.fromLabel)",
+                    commitCard(title: L10n.t("submodule.detail.baseTitle", "基准 · %@", [diff.fromLabel]),
                                commit: diff.from,
-                               emptyText: "这一侧还没有子模块",
+                               emptyText: L10n.t("submodule.detail.emptySide", "这一侧还没有子模块"),
                                tint: .orange)
                     Image(systemName: "arrow.right")
                         .font(TGType.font(11))
                         .foregroundStyle(.tertiary)
                         .padding(.top, 40)
-                    commitCard(title: "当前 · \(diff.toLabel)",
+                    commitCard(title: L10n.t("submodule.detail.currentTitle", "当前 · %@", [diff.toLabel]),
                                commit: diff.to,
-                               emptyText: "子模块已删除",
+                               emptyText: L10n.t("submodule.detail.deleted", "子模块已删除"),
                                tint: .green)
                 }
 
@@ -378,23 +387,24 @@ struct SubmoduleView: View {
                 }
 
                 HStack(spacing: 8) {
-                    Button("复制两侧 hash") {
-                        let text = "\(diff.from?.hash ?? "（无）") \(diff.to?.hash ?? "（无）")"
-                        session.copy(text, label: "两侧 hash")
+                    Button(L10n.t("submodule.button.copyBoth", "复制两侧 hash")) {
+                        let none = L10n.t("submodule.detail.none", "（无）")
+                        let text = "\(diff.from?.hash ?? none) \(diff.to?.hash ?? none)"
+                        session.copy(text, label: L10n.t("submodule.copyLabel.both", "两侧 hash"))
                     }
                     .disabled(diff.from == nil && diff.to == nil)
-                    Button("更新到索引记录的提交") { Task { await session.updateToRecorded() } }
+                    Button(L10n.t("submodule.button.updateToIndex", "更新到索引记录的提交")) { Task { await session.updateToRecorded() } }
                         .disabled(session.busy || diff.kind == .sameCommit || diff.kind == .deletedSubmodule)
-                        .help("相当于 git submodule update -- 路径")
+                        .help(L10n.t("submodule.help.update", "相当于 git submodule update -- 路径"))
                     if let entry = session.selected {
-                        Button("在 Finder 中打开") { session.reveal(entry) }
+                        Button(L10n.t("workbench.action.reveal", "在 Finder 中打开")) { session.reveal(entry) }
                     }
                     Spacer()
                 }
                 .controlSize(.small)
 
                 if !(diff.from?.isAvailable ?? true) || !(diff.to?.isAvailable ?? true) {
-                    Text("子模块里还没有这些提交，说明它没初始化或没同步。先点「更新全部」，再回来看具体提交信息。")
+                    Text(L10n.t("submodule.detail.commitsMissing", "子模块里还没有这些提交，说明它没初始化或没同步。先点「更新全部」，再回来看具体提交信息。"))
                         .font(TGType.font(9.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

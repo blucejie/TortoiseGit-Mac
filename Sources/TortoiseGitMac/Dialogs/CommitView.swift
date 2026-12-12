@@ -1,4 +1,5 @@
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// 提交窗口。布局对齐 TortoiseGit：上方提交信息、左中文件列表、右中差异预览、底部操作条。
@@ -27,13 +28,15 @@ struct CommitView: View {
         .frame(minWidth: 900, minHeight: 560)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { await session.reload(selectFirst: true) }
-        .alert("确认放弃这些改动？", isPresented: $showDiscardConfirm) {
-            Button("放弃改动", role: .destructive) {
+        .alert(L10n.t("commit.alert.discardTitle", "确认放弃这些改动？"), isPresented: $showDiscardConfirm) {
+            Button(L10n.t("commit.alert.discardButton", "放弃改动"), role: .destructive) {
                 Task { await session.discardSelected() }
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) {}
         } message: {
-            Text("将还原 \(session.checkedEntries.count) 个文件到上次提交的状态。此操作不可撤销，未跟踪文件会被删除。")
+            Text(L10n.t("commit.alert.discardMessage",
+                        "将还原 %d 个文件到上次提交的状态。此操作不可撤销，未跟踪文件会被删除。",
+                        [session.checkedEntries.count]))
         }
         .overlay(alignment: .top) { noticeBanner }
         .onReceive(NotificationCenter.default.publisher(for: .tgitIgnoreRulesChanged)) { _ in
@@ -47,14 +50,14 @@ struct CommitView: View {
     private var messagePane: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("提交信息")
+                Text(L10n.t("commit.message.title", "提交信息"))
                     .font(TGType.font(11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Menu {
                     let history = CommitMessageHistory.recent()
                     if history.isEmpty {
-                        Text("没有历史记录")
+                        Text(L10n.t("commit.message.noHistory", "没有历史记录"))
                     } else {
                         ForEach(history, id: \.self) { item in
                             Button(item.components(separatedBy: .newlines).first ?? item) {
@@ -63,7 +66,7 @@ struct CommitView: View {
                         }
                     }
                 } label: {
-                    Label("最近使用", systemImage: "clock.arrow.circlepath")
+                    Label(L10n.t("commit.message.recent", "最近使用"), systemImage: "clock.arrow.circlepath")
                         .font(TGType.font(11))
                 }
                 .menuStyle(.borderlessButton)
@@ -82,14 +85,14 @@ struct CommitView: View {
                 .frame(height: 96)
 
             HStack(spacing: 14) {
-                Toggle("修补上次提交（amend）", isOn: $amend)
+                Toggle(L10n.t("commit.message.amend", "修补上次提交（amend）"), isOn: $amend)
                     .toggleStyle(.checkbox)
                     .font(TGType.font(11))
-                Toggle("添加 Signed-off-by", isOn: $signOff)
+                Toggle(L10n.t("commit.message.signOff", "添加 Signed-off-by"), isOn: $signOff)
                     .toggleStyle(.checkbox)
                     .font(TGType.font(11))
                 Spacer()
-                Text("首行为摘要，空行之后为正文")
+                Text(L10n.t("commit.message.hint", "首行为摘要，空行之后为正文"))
                     .font(TGType.font(10))
                     .foregroundStyle(.tertiary)
             }
@@ -107,21 +110,24 @@ struct CommitView: View {
                 } label: {
                     Image(systemName: "checkmark.square")
                 }
-                .help("全选")
-                .accessibilityLabel("全选")
+                .help(L10n.t("commit.files.selectAll", "全选"))
+                .accessibilityLabel(L10n.t("commit.files.selectAll", "全选"))
                 Button {
                     session.checkAll(false)
                 } label: {
                     Image(systemName: "square")
                 }
-                .help("全不选")
-                .accessibilityLabel("全不选")
+                .help(L10n.t("commit.files.selectNone", "全不选"))
+                .accessibilityLabel(L10n.t("commit.files.selectNone", "全不选"))
                 Spacer()
-                Text("\(session.checked.count) / \(session.entries.filter { $0.kind != .ignored && !$0.isConflicted }.count) 已勾选")
+                Text(L10n.t("commit.files.checked",
+                            "%d / %d 已勾选",
+                            [session.checked.count,
+                             session.entries.filter { $0.kind != .ignored && !$0.isConflicted }.count]))
                     .font(TGType.font(10.5))
                     .foregroundStyle(.secondary)
                 Toggle(isOn: $session.includeIgnored) {
-                    Text("显示忽略").font(TGType.font(10.5))
+                    Text(L10n.t("commit.files.showIgnored", "显示忽略")).font(TGType.font(10.5))
                 }
                 .toggleStyle(.checkbox)
                 .onChange(of: session.includeIgnored) { _, _ in
@@ -136,9 +142,9 @@ struct CommitView: View {
             Divider()
 
             if session.entries.filter({ $0.kind != .ignored }).isEmpty {
-                EmptyStateView(text: "工作区干净",
+                EmptyStateView(text: L10n.t("workbench.clean.title", "工作区干净"),
                                systemImage: "checkmark.seal",
-                               detail: "没有需要提交的改动")
+                               detail: L10n.t("commit.empty.detail", "没有需要提交的改动"))
             } else {
                 List(selection: $session.selection) {
                     ForEach(session.groups) { group in
@@ -210,24 +216,24 @@ struct CommitView: View {
         }
         .padding(.vertical, 1)
         .contextMenu {
-            Button("在 Finder 中显示") { session.revealInFinder(entry) }
-            Button("用默认程序打开") { session.openInEditor(entry) }
+            Button(L10n.t("commit.menu.reveal", "在 Finder 中显示")) { session.revealInFinder(entry) }
+            Button(L10n.t("commit.menu.openDefault", "用默认程序打开")) { session.openInEditor(entry) }
             Divider()
             if entry.kind == .untracked || entry.hasWorktreeChange {
-                Button("暂存此文件") {
+                Button(L10n.t("commit.menu.stageFile", "暂存此文件")) {
                     session.setChecked(true, for: entry)
                     Task { await session.stageSelected() }
                 }
             }
             if entry.hasIndexChange {
-                Button("取消暂存此文件") {
+                Button(L10n.t("commit.menu.unstageFile", "取消暂存此文件")) {
                     session.setChecked(true, for: entry)
                     Task { await session.unstageSelected() }
                 }
             }
             if session.canIgnore(entry) {
                 Divider()
-                Menu("添加到忽略列表") {
+                Menu(L10n.t("commit.menu.addToIgnore", "添加到忽略列表")) {
                     Button("/\(entry.path)") {
                         Task { await session.ignore([entry]) }
                     }
@@ -237,7 +243,7 @@ struct CommitView: View {
                         }
                     }
                     Divider()
-                    Button("自定义规则…") { session.openIgnoreDialog(for: [entry]) }
+                    Button(L10n.t("commit.menu.customRule", "自定义规则…")) { session.openIgnoreDialog(for: [entry]) }
                 }
             }
         }
@@ -263,7 +269,7 @@ struct CommitView: View {
                     Image(systemName: "doc.text.magnifyingglass")
                         .font(TGType.font(10))
                         .foregroundStyle(.secondary)
-                    Text(session.previewTitle.isEmpty ? "差异预览" : session.previewTitle)
+                    Text(session.previewTitle.isEmpty ? L10n.t("commit.preview.title", "差异预览") : session.previewTitle)
                         .font(TGType.font(11, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -280,7 +286,9 @@ struct CommitView: View {
                 Divider()
 
                 EmbeddedMergeDiffView(state: session.mergeState,
-                                      emptyText: session.previewTitle.isEmpty ? "选择左侧文件查看差异" : "该文件没有逐行差异",
+                                      emptyText: session.previewTitle.isEmpty
+                                          ? L10n.t("commit.preview.emptySelect", "选择左侧文件查看差异")
+                                          : L10n.t("commit.preview.noLineDiff", "该文件没有逐行差异"),
                                       onChange: { session.optionsChanged($0) })
             }
     }
@@ -292,36 +300,36 @@ struct CommitView: View {
             Button {
                 Task { await session.stageSelected() }
             } label: {
-                Label("暂存所选", systemImage: "plus.square.on.square")
+                Label(L10n.t("commit.action.stageSelected", "暂存所选"), systemImage: "plus.square.on.square")
             }
             .disabled(session.phase.isBusy)
 
             Button {
                 Task { await session.unstageSelected() }
             } label: {
-                Label("取消暂存", systemImage: "minus.square")
+                Label(L10n.t("commit.action.unstage", "取消暂存"), systemImage: "minus.square")
             }
             .disabled(session.phase.isBusy)
 
             Button {
                 showDiscardConfirm = true
             } label: {
-                Label("还原", systemImage: "arrow.uturn.backward")
+                Label(L10n.t("verb.revert", "还原"), systemImage: "arrow.uturn.backward")
             }
             .disabled(session.phase.isBusy)
 
             Menu {
-                Button("按文件路径忽略") {
+                Button(L10n.t("commit.menu.ignoreByPath", "按文件路径忽略")) {
                     Task { await session.ignore(session.checkedEntries) }
                 }
-                Button("自定义规则…") {
+                Button(L10n.t("commit.menu.customRule", "自定义规则…")) {
                     session.openIgnoreDialog(for: session.checkedEntries)
                 }
             } label: {
-                Label("忽略所选", systemImage: "eye.slash")
+                Label(L10n.t("commit.action.ignoreSelected", "忽略所选"), systemImage: "eye.slash")
             }
             .disabled(session.phase.isBusy || !session.checkedEntries.contains(where: session.canIgnore))
-            .help("把勾选的文件写进 .gitignore；已跟踪的文件会同时取消跟踪（磁盘文件保留）")
+            .help(L10n.t("commit.action.ignoreHelp", "把勾选的文件写进 .gitignore；已跟踪的文件会同时取消跟踪（磁盘文件保留）"))
 
             if session.phase.isBusy {
                 HStack(spacing: 6) {
@@ -341,7 +349,7 @@ struct CommitView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Button("关闭") { dismiss() }
+            Button(L10n.t("common.close", "关闭")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
 
             Button {
@@ -356,7 +364,7 @@ struct CommitView: View {
                     }
                 }
             } label: {
-                Text(amend ? "修补提交" : "提交")
+                Text(amend ? L10n.t("commit.button.amend", "修补提交") : L10n.t("verb.commit", "提交"))
                     .frame(minWidth: 62)
             }
             .keyboardShortcut(.defaultAction)
@@ -370,11 +378,11 @@ struct CommitView: View {
     }
 
     private func branchState(_ snapshot: StatusSnapshot) -> String {
-        if snapshot.ahead == 0 && snapshot.behind == 0 { return "与上游同步" }
+        if snapshot.ahead == 0 && snapshot.behind == 0 { return L10n.t("commit.branch.synced", "与上游同步") }
         var parts: [String] = []
-        if snapshot.ahead > 0 { parts.append("领先 \(snapshot.ahead)") }
-        if snapshot.behind > 0 { parts.append("落后 \(snapshot.behind)") }
-        return parts.joined(separator: "，")
+        if snapshot.ahead > 0 { parts.append(L10n.t("commit.branch.ahead", "领先 %d", [snapshot.ahead])) }
+        if snapshot.behind > 0 { parts.append(L10n.t("commit.branch.behind", "落后 %d", [snapshot.behind])) }
+        return parts.joined(separator: L10n.t("commit.branch.separator", "，"))
     }
 
     // MARK: - 通知条
@@ -403,8 +411,8 @@ struct CommitView: View {
                         .font(TGType.font(9, weight: .bold))
                 }
                 .buttonStyle(.borderless)
-                .help("关闭提示")
-                .accessibilityLabel("关闭提示")
+                .help(L10n.t("dialog.closeHint", "关闭提示"))
+                .accessibilityLabel(L10n.t("dialog.closeHint", "关闭提示"))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

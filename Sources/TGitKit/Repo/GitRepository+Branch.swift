@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 一个本地或远程分支。
 public struct BranchInfo: Identifiable, Sendable {
@@ -45,10 +46,10 @@ public struct SubmoduleEntry: Identifiable, Sendable {
 
     public var stateLabel: String {
         switch state {
-        case "-": return "未初始化"
-        case "+": return "提交不一致"
-        case "U": return "有冲突"
-        default: return "正常"
+        case "-": return L10n.t("branch.submodule.uninitialized", "未初始化")
+        case "+": return L10n.t("branch.submodule.mismatch", "提交不一致")
+        case "U": return L10n.t("branch.submodule.conflict", "有冲突")
+        default: return L10n.t("branch.submodule.normal", "正常")
         }
     }
 }
@@ -60,11 +61,11 @@ public struct RebaseStep: Identifiable, Sendable {
 
         public var label: String {
             switch self {
-            case .pick: return "保留"
-            case .squash: return "压缩并合并信息"
-            case .fixup: return "压缩并丢弃信息"
-            case .drop: return "丢弃"
-            case .reword: return "改写提交信息"
+            case .pick: return L10n.t("rebase.action.pick", "保留")
+            case .squash: return L10n.t("rebase.action.squash", "压缩并合并信息")
+            case .fixup: return L10n.t("rebase.action.fixup", "压缩并丢弃信息")
+            case .drop: return L10n.t("rebase.action.drop", "丢弃")
+            case .reword: return L10n.t("rebase.action.reword", "改写提交信息")
             }
         }
     }
@@ -281,7 +282,7 @@ extension GitRepository {
     }
 
     /// 判断当前是否处于合并 / 变基 / cherry-pick 的中断状态。
-    public func operationInProgress() async -> String? {
+    public func operationInProgress() async -> GitOperation? {
         let gitDirResult = try? await executor.run(["rev-parse", "--git-dir"], in: root, timeout: 15)
         guard let gitDirResult, gitDirResult.exitCode == 0 else { return nil }
         let gitDir = gitDirResult.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -289,11 +290,11 @@ extension GitRepository {
         let fm = FileManager.default
         if fm.fileExists(atPath: base.appendingPathComponent("rebase-merge").path)
             || fm.fileExists(atPath: base.appendingPathComponent("rebase-apply").path) {
-            return "变基"
+            return .rebase
         }
-        if fm.fileExists(atPath: base.appendingPathComponent("MERGE_HEAD").path) { return "合并" }
-        if fm.fileExists(atPath: base.appendingPathComponent("CHERRY_PICK_HEAD").path) { return "拣选" }
-        if fm.fileExists(atPath: base.appendingPathComponent("REVERT_HEAD").path) { return "还原提交" }
+        if fm.fileExists(atPath: base.appendingPathComponent("MERGE_HEAD").path) { return .merge }
+        if fm.fileExists(atPath: base.appendingPathComponent("CHERRY_PICK_HEAD").path) { return .cherryPick }
+        if fm.fileExists(atPath: base.appendingPathComponent("REVERT_HEAD").path) { return .revert }
         return nil
     }
 
@@ -327,7 +328,7 @@ extension GitRepository {
         }
         // 全是 drop 时不执行，避免把分支指到 base 上却没有任何提示
         guard todo.contains(where: { $0.hasPrefix("pick") }) else {
-            throw GitError.launchFailed("至少要保留一个提交")
+            throw GitError.launchFailed(L10n.t("rebase.error.keepOne", "至少要保留一个提交"))
         }
 
         let todoURL = directory.appendingPathComponent("todo")
@@ -390,19 +391,21 @@ extension GitRepository {
         guard let targetIndex = history.firstIndex(where: {
             $0.hash == targetHash || targetHash.hasPrefix($0.shortHash)
         }) else {
-            throw GitError.launchFailed("找不到提交 \(String(targetHash.prefix(8)))，它可能不在当前分支的历史里")
+            throw GitError.launchFailed(L10n.t("rebase.error.commitMissing",
+                                              "找不到提交 %@，它可能不在当前分支的历史里",
+                                              [String(targetHash.prefix(8))]))
         }
         let after = Array(history[...targetIndex])
         if after.contains(where: \.isMerge) {
-            throw GitError.launchFailed("这条提交之后还有合并提交，改写信息会把合并压平，已取消。"
-                                        + "\n请先完成合并，或用命令行 git rebase -i --rebase-merges。")
+            throw GitError.launchFailed(L10n.t("rebase.error.mergeAfter",
+                                              "这条提交之后还有合并提交，改写信息会把合并压平，已取消。\n请先完成合并，或用命令行 git rebase -i --rebase-merges。"))
         }
 
         var steps = after.reversed().map { RebaseStep(hash: $0.shortHash, subject: $0.subject) }
         guard let index = steps.firstIndex(where: {
             $0.hash == targetHash || targetHash.hasPrefix($0.hash)
         }) else {
-            throw GitError.launchFailed("要改写的那条提交不在 rebase 范围内")
+            throw GitError.launchFailed(L10n.t("rebase.error.outOfRange", "要改写的那条提交不在 rebase 范围内"))
         }
         steps[index].action = .reword
         steps[index].newMessage = message

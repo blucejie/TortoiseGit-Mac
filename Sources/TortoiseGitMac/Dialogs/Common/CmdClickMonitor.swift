@@ -82,7 +82,7 @@ final class CmdClickMonitor {
         if let monitor {
             NSEvent.removeMonitor(monitor)
         }
-        ClickDiag.write("deinit（实例被释放，可能是视图重建）")
+        ClickDiag.write("deinit（实例被释放，可能是视图重建）")   // l10n:ignore —— 诊断日志
     }
 
     /// 返回 nil 表示吞掉事件（不让 SwiftUI 再做普通选中）

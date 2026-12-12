@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TGitCore
 
 /// 首次使用引导。
 ///

@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 远程 URL 的解析结果：确定这个远程用什么协议、连接哪台主机。
 ///
@@ -96,7 +97,7 @@ public struct RemoteEndpoint: Equatable, Sendable {
         switch kind {
         case .https: return "HTTPS"
         case .ssh: return "SSH"
-        case .local: return "本地路径"
+        case .local: return L10n.t("remote.kind.local", "本地路径")
         }
     }
 }
@@ -125,13 +126,13 @@ public enum CredentialStorage: Equatable, Sendable {
     public var summary: String {
         switch self {
         case .keychain:
-            return "macOS 钥匙串（credential.helper=osxkeychain）"
+            return L10n.t("remote.storage.keychain", "macOS 钥匙串（credential.helper=osxkeychain）")
         case .file(let path):
-            return "明文文件 \(path)（credential.helper=store）"
+            return L10n.t("remote.storage.file", "明文文件 %@（credential.helper=store）", [path])
         case .custom(let value):
-            if value == "osxkeychain" { return "macOS 钥匙串（credential.helper=osxkeychain）" }
-            if value.hasPrefix("store") { return "git credential store（\(value)）" }
-            return "自定义 helper：\(value)"
+            if value == "osxkeychain" { return L10n.t("remote.storage.keychain", "macOS 钥匙串（credential.helper=osxkeychain）") }
+            if value.hasPrefix("store") { return L10n.t("remote.storage.store", "git credential store（%@）", [value]) }
+            return L10n.t("remote.storage.custom", "自定义 helper：%@", [value])
         }
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 冲突标记解析与合并结果生成。
 ///
@@ -88,9 +89,9 @@ public enum ConflictMarkers {
                 continue
             }
             if line.hasPrefix(">>>>>>>"), state == .theirs {
-                let block = Block(oursLabel: labels.ours.isEmpty ? "我方" : labels.ours,
+                let block = Block(oursLabel: labels.ours.isEmpty ? L10n.t("conflict.ours", "我方") : labels.ours,
                                   theirsLabel: String(line.dropFirst(7)).trimmingCharacters(in: .whitespaces).isEmpty
-                                      ? "对方" : String(line.dropFirst(7)).trimmingCharacters(in: .whitespaces),
+                                      ? L10n.t("conflict.theirs", "对方") : String(line.dropFirst(7)).trimmingCharacters(in: .whitespaces),
                                   baseLabel: labels.base,
                                   ours: ours.joined(separator: "\n"),
                                   theirs: theirs.joined(separator: "\n"),

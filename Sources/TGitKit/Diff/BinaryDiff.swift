@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 // MARK: - 内容来源
 
@@ -56,24 +57,26 @@ public struct BinaryFileInfo: Sendable, Equatable {
 
     /// 界面显示用的类型名
     public var label: String {
+        let unknown = L10n.t("binary.unknownFormat", "未知格式")
+        let name = format ?? unknown
         switch category {
-        case .empty: return "空文件"
-        case .image: return "图像（\(format ?? "未知格式")）"
-        case .pdf: return "PDF 文档"
-        case .archive: return "压缩包（\(format ?? "未知格式")）"
+        case .empty: return L10n.t("binary.label.empty", "空文件")
+        case .image: return L10n.t("binary.label.image", "图像（%@）", [name])
+        case .pdf: return L10n.t("binary.label.pdf", "PDF 文档")
+        case .archive: return L10n.t("binary.label.archive", "压缩包（%@）", [name])
         case .executable:
             switch format {
-            case "Mach-O": return "可执行文件（Mach-O）"
-            case "ELF": return "可执行文件（ELF）"
-            case "PE": return "Windows 可执行文件"
-            default: return "可执行文件"
+            case "Mach-O": return L10n.t("binary.label.executableMachO", "可执行文件（Mach-O）")
+            case "ELF": return L10n.t("binary.label.executableELF", "可执行文件（ELF）")
+            case "PE": return L10n.t("binary.label.executablePE", "Windows 可执行文件")
+            default: return L10n.t("binary.label.executable", "可执行文件")
             }
-        case .font: return "字体（\(format ?? "未知格式")）"
-        case .audio: return "音频（\(format ?? "未知格式")）"
-        case .video: return "视频（\(format ?? "未知格式")）"
-        case .database: return "SQLite 数据库"
-        case .text: return "文本（含 NUL 字节）"
-        case .other: return "二进制数据"
+        case .font: return L10n.t("binary.label.font", "字体（%@）", [name])
+        case .audio: return L10n.t("binary.label.audio", "音频（%@）", [name])
+        case .video: return L10n.t("binary.label.video", "视频（%@）", [name])
+        case .database: return L10n.t("binary.label.database", "SQLite 数据库")
+        case .text: return L10n.t("binary.label.text", "文本（含 NUL 字节）")
+        case .other: return L10n.t("binary.label.other", "二进制数据")
         }
     }
 
@@ -172,7 +175,7 @@ public struct BinaryFileInfo: Sendable, Equatable {
             let isText = bytes[0..<sample].allSatisfy { byte in
                 byte == 0 || byte == 0x09 || byte == 0x0A || byte == 0x0D || byte >= 0x20
             }
-            (category, format) = isText ? (.text, "文本") : (.other, "未知")
+            (category, format) = isText ? (.text, "文本") : (.other, "未知")   // l10n:ignore —— 内部代号，不进界面
         }
         return BinaryFileInfo(size: size,
                              category: category,
@@ -306,35 +309,47 @@ public struct BinaryDiffModel: Sendable, Equatable {
     /// 一句话结论（差异窗口顶部与底部状态栏共用）
     public var summary: String {
         if isTooLarge {
-            return "文件超过 \(GitRepository.byteText(Int64(Self.maxAnalyzeBytes)))，只比较大小与类型，不做逐字节比较。"
+            return L10n.t("binary.summary.tooLarge",
+                          "文件超过 %@，只比较大小与类型，不做逐字节比较。",
+                          [GitRepository.byteText(Int64(Self.maxAnalyzeBytes))])
+        }
+        let bytes = { (count: Int) in
+            ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
         }
         switch (leftBytes, rightBytes) {
         case (nil, nil):
-            return "两侧都没有内容。"
+            return L10n.t("binary.summary.empty", "两侧都没有内容。")
         case (nil, let right?):
-            return "旧版本中没有这个文件，新版本为 \(ByteCountFormatter.string(fromByteCount: Int64(right.count), countStyle: .file))。"
+            return L10n.t("binary.summary.added",
+                          "旧版本中没有这个文件，新版本为 %@。", [bytes(right.count)])
         case (let left?, nil):
-            return "新版本中已删除该文件，旧版本为 \(ByteCountFormatter.string(fromByteCount: Int64(left.count), countStyle: .file))。"
+            return L10n.t("binary.summary.removed",
+                          "新版本中已删除该文件，旧版本为 %@。", [bytes(left.count)])
         case (let left?, let right?):
-            if left == right { return "两侧内容完全相同。" }
+            if left == right { return L10n.t("binary.summary.identical", "两侧内容完全相同。") }
             let delta = right.count - left.count
             let sizeText = delta == 0
-                ? "大小不变"
-                : "大小\(delta > 0 ? "增加" : "减少") \(ByteCountFormatter.string(fromByteCount: Int64(abs(delta)), countStyle: .file))"
-            return "共 \(blocks.count) 处差异，改动 \(removedByteCount) 个旧字节、\(addedByteCount) 个新字节，\(sizeText)。"
+                ? L10n.t("binary.summary.sameSize", "大小不变")
+                : (delta > 0
+                   ? L10n.t("binary.summary.grew", "大小增加 %@", [bytes(abs(delta))])
+                   : L10n.t("binary.summary.shrank", "大小减少 %@", [bytes(abs(delta))]))
+            return L10n.t("binary.summary.diff",
+                          "共 %d 处差异，改动 %d 个旧字节、%d 个新字节，%@。",
+                          [blocks.count, removedByteCount, addedByteCount, sizeText])
         }
     }
 
     /// 底部状态栏用的短文本
     public var shortSummary: String {
-        if isTooLarge { return "二进制 · 文件过大" }
+        if isTooLarge { return L10n.t("binary.short.tooLarge", "二进制 · 文件过大") }
         switch (leftBytes, rightBytes) {
-        case (nil, nil): return "二进制 · 空"
-        case (nil, _): return "二进制 · 新增文件"
-        case (_, nil): return "二进制 · 已删除"
+        case (nil, nil): return L10n.t("binary.short.empty", "二进制 · 空")
+        case (nil, _): return L10n.t("binary.short.added", "二进制 · 新增文件")
+        case (_, nil): return L10n.t("binary.short.deleted", "二进制 · 已删除")
         case (let left?, let right?):
-            if left == right { return "二进制 · 内容相同" }
-            return "二进制 · \(blocks.count) 处差异 · −\(removedByteCount) +\(addedByteCount) 字节"
+            if left == right { return L10n.t("binary.short.identical", "二进制 · 内容相同") }
+            return L10n.t("binary.short.diff", "二进制 · %d 处差异 · −%d +%d 字节",
+                          [blocks.count, removedByteCount, addedByteCount])
         }
     }
 

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TGitCore
 import TGitKit
 
 /// TortoiseGitMerge 式双栏差异视图：左边旧文件、右边新文件，各带行号，
@@ -9,7 +10,7 @@ import TGitKit
 /// 纵向天然对齐，不需要同步两个 ScrollView 的偏移；两栏共用一次水平滚动。
 struct DiffMergeView: View {
     @ObservedObject var state: DiffMergeState
-    var emptyText = "没有可显示的差异"
+    var emptyText = L10n.t("log.empty.noDiff", "没有可显示的差异")
     var isLoading = false
     /// 传入即开启右栏行内编辑（只读宿主不传）
     var inlineEdit: InlineEditContext? = nil
@@ -20,7 +21,7 @@ struct DiffMergeView: View {
         if state.sideBySide.isEmpty {
             EmptyStateView(text: emptyText,
                            systemImage: "equal.circle",
-                           detail: isLoading ? "读取中…" : nil)
+                           detail: isLoading ? L10n.t("diff.merge.loading", "读取中…") : nil)
         } else if state.currentFileIsBinary {
             // 二进制文件没有逐行差异：换成按偏移逐字节对照的视图
             BinaryDiffView(state: state)
@@ -160,7 +161,7 @@ struct DiffMergeView: View {
                 .font(TGType.font(10))
                 .foregroundStyle(.secondary)
 
-            TextField("查找", text: Binding(
+            TextField(L10n.t("diff.merge.find.placeholder", "查找"), text: Binding(
                 get: { state.findQuery },
                 set: { state.setFindQuery($0) }
             ))
@@ -181,23 +182,23 @@ struct DiffMergeView: View {
             }
             .buttonStyle(.borderless)
             .disabled(state.findMatchRowIDs.isEmpty)
-            .help("上一个匹配（⇧↩）")
-            .accessibilityLabel("上一个匹配")
+            .help(L10n.t("diff.merge.find.previousHelp", "上一个匹配（⇧↩）"))
+            .accessibilityLabel(L10n.t("diff.merge.find.previous", "上一个匹配"))
 
             Button { state.nextMatch() } label: {
                 Image(systemName: "chevron.down")
             }
             .buttonStyle(.borderless)
             .disabled(state.findMatchRowIDs.isEmpty)
-            .help("下一个匹配（↩）")
-            .accessibilityLabel("下一个匹配")
+            .help(L10n.t("diff.merge.find.nextHelp", "下一个匹配（↩）"))
+            .accessibilityLabel(L10n.t("diff.merge.find.next", "下一个匹配"))
 
             Button { state.closeFind() } label: {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.borderless)
-            .help("关闭查找（Esc）")
-            .accessibilityLabel("关闭查找")
+            .help(L10n.t("diff.merge.find.closeHelp", "关闭查找（Esc）"))
+            .accessibilityLabel(L10n.t("diff.merge.find.close", "关闭查找"))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
@@ -231,13 +232,13 @@ struct DiffMergeView: View {
     private func jumpToLine() {
         guard let file = state.currentFile, !file.rows.isEmpty else { return }
         let alert = NSAlert()
-        alert.messageText = "跳转到行"
-        alert.informativeText = "输入行号（按当前显示的一侧计算）"
-        alert.addButton(withTitle: "跳转")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L10n.t("diff.merge.goto.title", "跳转到行")
+        alert.informativeText = L10n.t("diff.merge.goto.message", "输入行号（按当前显示的一侧计算）")
+        alert.addButton(withTitle: L10n.t("diff.merge.goto.button", "跳转"))
+        alert.addButton(withTitle: L10n.t("common.cancel", "取消"))
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 22))
-        field.placeholderString = "行号"
+        field.placeholderString = L10n.t("diff.merge.goto.placeholder", "行号")
         field.alignment = .right
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
@@ -457,7 +458,9 @@ struct MergeRowView: View {
 
     @ViewBuilder
     private func blockMenuItems(group: Int, config: InlineEditContext) -> some View {
-        Button(config.isMarked(group) ? "取消标记此块" : "标记此块（⌘M）") {
+        Button(config.isMarked(group)
+               ? L10n.t("diff.merge.mark.unmark", "取消标记此块")
+               : L10n.t("diff.merge.mark.mark", "标记此块（⌘M）")) {
             config.onToggleMark?(group)
         }
 
@@ -469,7 +472,8 @@ struct MergeRowView: View {
 
         if config.markedGroups.count > 1 {
             Divider()
-            Button("把 \(config.markedGroups.count) 个标记块都改用旧版本") {
+            Button(L10n.t("diff.merge.mark.applyAll", "把 %d 个标记块都改用旧版本",
+                          [config.markedGroups.count])) {
                 config.onApplyMarked?()
             }
         }
@@ -479,7 +483,7 @@ struct MergeRowView: View {
            cell.displayKind == .added || cell.displayKind == .context,
            let line = cell.line.newLine {
             Divider()
-            Button("编辑此行") { config.onBegin(line, cell.line.text) }
+            Button(L10n.t("diff.merge.editLine", "编辑此行")) { config.onBegin(line, cell.line.text) }
         }
     }
 
@@ -506,7 +510,7 @@ struct MergeRowView: View {
                             .frame(width: 7, height: 7)
                             // 行号槽最左缘有 1pt 内缩，再往右让 4pt 才不会贴在窗口边上被裁一半
                             .padding(.leading, 4)
-                            .help("这一行只有空白变化（缩进 / 制表符 / 行尾空格）")
+                            .help(L10n.t("diff.merge.whitespaceOnly.help", "这一行只有空白变化（缩进 / 制表符 / 行尾空格）"))
                     }
                 }
                 // 未保存的改动标记画在行号槽里：窗口拉得再宽也紧贴内容，不会飘到右边缘
@@ -518,7 +522,7 @@ struct MergeRowView: View {
                             .fill(Color.orange)
                             .frame(width: 5, height: 5)
                             .offset(x: -1)
-                            .help("此行的修改尚未保存")
+                            .help(L10n.t("diff.merge.unsavedLine.help", "此行的修改尚未保存"))
                     }
                 }
             if let cell {

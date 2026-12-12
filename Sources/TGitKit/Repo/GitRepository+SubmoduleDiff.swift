@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 子模块里某个提交的可读信息。
 ///
@@ -44,7 +45,8 @@ public struct SubmoduleCommit: Sendable, Equatable {
     }
 
     public var displayTitle: String {
-        isAvailable ? subject : "（子模块里没有这个提交，先更新子模块）"
+        isAvailable ? subject
+            : L10n.t("submodule.diff.missingCommit", "（子模块里没有这个提交，先更新子模块）")
     }
 
     /// `git describe --all` 的输出带命名空间前缀（`tags/v1.0` / `heads/main`），
@@ -80,15 +82,15 @@ public enum SubmoduleChangeKind: String, Sendable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .fastForward: return "快进"
-        case .rewind: return "回退"
-        case .newerCommit: return "较新的提交"
-        case .olderCommit: return "较旧的提交"
-        case .sameCommit: return "同一个提交"
-        case .newSubmodule: return "新增子模块"
-        case .deletedSubmodule: return "删除子模块"
-        case .diverged: return "两侧都已前进（分叉）"
-        case .unknown: return "未知"
+        case .fastForward: return L10n.t("submodule.kind.fastForward", "快进")
+        case .rewind: return L10n.t("submodule.kind.rewind", "回退")
+        case .newerCommit: return L10n.t("submodule.kind.newerCommit", "较新的提交")
+        case .olderCommit: return L10n.t("submodule.kind.olderCommit", "较旧的提交")
+        case .sameCommit: return L10n.t("submodule.kind.sameCommit", "同一个提交")
+        case .newSubmodule: return L10n.t("submodule.kind.newSubmodule", "新增子模块")
+        case .deletedSubmodule: return L10n.t("submodule.kind.deletedSubmodule", "删除子模块")
+        case .diverged: return L10n.t("submodule.kind.diverged", "两侧都已前进（分叉）")
+        case .unknown: return L10n.t("submodule.kind.unknown", "未知")
         }
     }
 
@@ -163,13 +165,17 @@ public struct SubmoduleDiff: Sendable {
     public var summary: String {
         switch kind {
         case .fastForward:
-            if let count = commitCount, count > 0 { return "快进（当前落后 \(count) 个提交）" }
-            return "快进"
+            if let count = commitCount, count > 0 {
+                return L10n.t("submodule.summary.fastForward", "快进（当前落后 %d 个提交）", [count])
+            }
+            return L10n.t("submodule.kind.fastForward", "快进")
         case .rewind:
-            if let count = commitCount, count > 0 { return "回退（当前领先 \(count) 个提交）" }
-            return "回退"
+            if let count = commitCount, count > 0 {
+                return L10n.t("submodule.summary.rewind", "回退（当前领先 %d 个提交）", [count])
+            }
+            return L10n.t("submodule.kind.rewind", "回退")
         case .sameCommit:
-            return "同一个提交"
+            return L10n.t("submodule.kind.sameCommit", "同一个提交")
         default:
             return kind.label
         }
@@ -315,8 +321,8 @@ extension GitRepository {
         }
 
         return SubmoduleDiff(path: path,
-                             fromLabel: from == ":" ? "索引" : from,
-                             toLabel: to ?? "当前检出",
+                             fromLabel: from == ":" ? L10n.t("submodule.diff.index", "索引") : from,
+                             toLabel: to ?? L10n.t("submodule.diff.currentCheckout", "当前检出"),
                              from: fromCommit,
                              to: toCommit,
                              kind: kind,

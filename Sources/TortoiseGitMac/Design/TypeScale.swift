@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TGitCore
 
 /// 字号体系。
 ///
@@ -23,9 +24,9 @@ enum TGType {
 
         var title: String {
             switch self {
-            case .compact: return "紧凑"
-            case .standard: return "标准"
-            case .comfortable: return "舒适"
+            case .compact: return L10n.t("settings.textSize.compact", "紧凑")
+            case .standard: return L10n.t("settings.textSize.standard", "标准")
+            case .comfortable: return L10n.t("settings.textSize.comfortable", "舒适")
             }
         }
 

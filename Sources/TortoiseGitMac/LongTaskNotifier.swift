@@ -1,4 +1,5 @@
 import AppKit
+import TGitCore
 import UserNotifications
 
 /// 长任务结束后的系统通知。
@@ -58,10 +59,11 @@ final class LongTaskNotifier: ObservableObject {
 
         let name = shortLabel(label)
         let content = UNMutableNotificationContent()
-        content.title = ok ? "\(name)完成" : "\(name)失败"
+        content.title = ok ? L10n.t("notify.finished", "%@完成", [name])
+                              : L10n.t("notify.failed", "%@失败", [name])
         var body: [String] = []
         if let context, !context.isEmpty { body.append(context) }
-        body.append("耗时 \(Self.formatted(duration))")
+        body.append(L10n.t("notify.took", "耗时 %@", [Self.formatted(duration)]))
         if !ok, let detail, !detail.isEmpty {
             body.append(detail.split(separator: "\n").first.map(String.init) ?? detail)
         }
@@ -109,12 +111,20 @@ final class LongTaskNotifier: ObservableObject {
 
     /// 「推送（git push origin main）」→「推送」：括号里是命令细节，通知标题读着累。
     private func shortLabel(_ label: String) -> String {
-        let head = label.split(separator: "（", maxSplits: 1).first.map(String.init) ?? label
+        var head = label
+        for separator in ["（", " ("] {
+            if let range = head.range(of: separator) {
+                head = String(head[..<range.lowerBound])
+                break
+            }
+        }
         return head.trimmingCharacters(in: .whitespaces)
     }
 
     private static func formatted(_ duration: TimeInterval) -> String {
-        duration < 60 ? "\(Int(duration.rounded())) 秒"
-                      : "\(Int(duration / 60)) 分 \(Int(duration.truncatingRemainder(dividingBy: 60))) 秒"
+        duration < 60
+            ? L10n.t("time.seconds", "%d 秒", [Int(duration.rounded())])
+            : L10n.t("time.minutesSeconds", "%d 分 %d 秒",
+                     [Int(duration / 60), Int(duration.truncatingRemainder(dividingBy: 60))])
     }
 }

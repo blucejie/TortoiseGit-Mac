@@ -39,7 +39,7 @@ final class StashSession: DialogSession {
             if selectedIndex == nil { selectedIndex = stashes.first?.index }
             await loadPreview()
         } catch {
-            notice = Message(text: "读取储藏失败", detail: (error as? GitError)?.description ?? "\(error)", isError: true)
+            notice = Message(text: L10n.t("stash.error.loadFailed", "读取储藏失败"), detail: (error as? GitError)?.description ?? "\(error)", isError: true)
         }
         isLoading = false
     }
@@ -68,7 +68,7 @@ final class StashSession: DialogSession {
 
     func push() async {
         let message = newMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ok = await perform("储藏当前改动") {
+        let ok = await perform(L10n.t("stash.action.push", "储藏当前改动")) {
             let result = try await self.repository.stashPush(message: message.isEmpty ? nil : message,
                                                              includeUntracked: self.includeUntracked,
                                                              keepIndex: self.keepIndex)
@@ -77,32 +77,37 @@ final class StashSession: DialogSession {
             return output
         }
         if ok {
-            succeed("已储藏", detail: message.isEmpty ? nil : message)
+            succeed(L10n.t("stash.notice.pushed", "已储藏"), detail: message.isEmpty ? nil : message)
             newMessage = ""
             await load()
         }
     }
 
     func apply(_ stash: StashEntry, pop: Bool) async {
-        let ok = await perform("\(pop ? "弹出" : "应用")储藏 #\(stash.index)") {
+        let operationLabel = pop
+            ? L10n.t("stash.action.pop", "弹出储藏 #%d", [stash.index])
+            : L10n.t("stash.action.apply", "应用储藏 #%d", [stash.index])
+        let ok = await perform(operationLabel) {
             let result = try await self.repository.stashApply(index: stash.index, pop: pop)
             let output = result.stdoutText + result.stderr
             if result.exitCode != 0 { throw GitError.nonZeroExit(result.exitCode, output) }
             return output
         }
         if ok {
-            succeed(pop ? "已弹出（工作区已恢复，储藏条目已删除）" : "已应用（储藏条目仍保留）")
+            succeed(pop
+                ? L10n.t("stash.notice.popped", "已弹出（工作区已恢复，储藏条目已删除）")
+                : L10n.t("stash.notice.applied", "已应用（储藏条目仍保留）"))
             await load()
         }
     }
 
     func drop(_ stash: StashEntry) async {
-        let ok = await perform("删除储藏 #\(stash.index)") {
+        let ok = await perform(L10n.t("stash.action.drop", "删除储藏 #%d", [stash.index])) {
             let result = try await self.repository.stashDrop(index: stash.index)
             guard result.exitCode == 0 else { throw GitError.nonZeroExit(result.exitCode, result.stderr) }
             return result.stderr
         }
-        if ok { succeed("已删除储藏 #\(stash.index)"); await load() }
+        if ok { succeed(L10n.t("stash.notice.dropped", "已删除储藏 #%d", [stash.index])); await load() }
     }
 }
 
@@ -112,8 +117,8 @@ struct StashView: View {
 
     var body: some View {
         DialogScaffold(icon: "tray.and.arrow.down",
-                       title: "储藏 — \(session.root.lastPathComponent)",
-                       subtitle: "\(session.stashes.count) 条储藏") {
+                       title: L10n.t("stash.title", "储藏 — %@", [session.root.lastPathComponent]),
+                       subtitle: L10n.t("stash.subtitle.count", "%d 条储藏", [session.stashes.count])) {
             VStack(spacing: 0) {
                 if let notice = session.notice {
                     DialogNoticeBar(level: notice.isError ? .failure : .success,
@@ -130,32 +135,32 @@ struct StashView: View {
         } footer: {
             if session.busy { ProgressView().controlSize(.small) }
             Spacer()
-            Button("删除") { pendingDrop = session.selected }
+            Button(L10n.t("verb.delete", "删除")) { pendingDrop = session.selected }
                 .disabled(session.selected == nil)
-            Button("应用") {
+            Button(L10n.t("stash.button.apply", "应用")) {
                 if let stash = session.selected { Task { await session.apply(stash, pop: false) } }
             }
             .disabled(session.selected == nil)
-            Button("弹出") {
+            Button(L10n.t("stash.button.pop", "弹出")) {
                 if let stash = session.selected { Task { await session.apply(stash, pop: true) } }
             }
             .keyboardShortcut(.defaultAction)
             .disabled(session.selected == nil)
-            Button("关闭") { DialogClose.current() }
+            Button(L10n.t("common.close", "关闭")) { DialogClose.current() }
                 .keyboardShortcut(.cancelAction)
         }
         .frame(minWidth: 900, minHeight: 580)
         .task { await session.load() }
-        .alert("删除这条储藏？", isPresented: Binding(get: { pendingDrop != nil },
+        .alert(L10n.t("stash.alert.dropTitle", "删除这条储藏？"), isPresented: Binding(get: { pendingDrop != nil },
                                                      set: { if !$0 { pendingDrop = nil } }),
                presenting: pendingDrop) { stash in
-            Button("取消", role: .cancel) { pendingDrop = nil }
-            Button("删除", role: .destructive) {
+            Button(L10n.t("common.cancel", "取消"), role: .cancel) { pendingDrop = nil }
+            Button(L10n.t("verb.delete", "删除"), role: .destructive) {
                 pendingDrop = nil
                 Task { await session.drop(stash) }
             }
         } message: { stash in
-            Text("储藏 #\(stash.index) 的内容会被永久丢弃。\n如果拿不准，先「应用」看看。")
+            Text(L10n.t("stash.alert.dropMessage", "储藏 #%d 的内容会被永久丢弃。\n如果拿不准，先「应用」看看。", [stash.index]))
         }
     }
 
@@ -165,17 +170,17 @@ struct StashView: View {
                 Image(systemName: "plus.circle")
                     .font(TGType.font(11))
                     .foregroundStyle(.secondary)
-                TextField("储藏说明（可留空）", text: $session.newMessage)
+                TextField(L10n.t("stash.placeholder.message", "储藏说明（可留空）"), text: $session.newMessage)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 240)
-                Toggle("包含未跟踪文件", isOn: $session.includeUntracked)
+                Toggle(L10n.t("common.includeUntracked", "包含未跟踪文件"), isOn: $session.includeUntracked)
                     .toggleStyle(.checkbox)
                     .font(TGType.font(10.5))
-                Toggle("保留暂存区", isOn: $session.keepIndex)
+                Toggle(L10n.t("stash.option.keepIndex", "保留暂存区"), isOn: $session.keepIndex)
                     .toggleStyle(.checkbox)
                     .font(TGType.font(10.5))
                 Spacer()
-                Button("储藏当前改动") { Task { await session.push() } }
+                Button(L10n.t("stash.action.push", "储藏当前改动")) { Task { await session.push() } }
                     .disabled(session.busy)
             }
         }
@@ -186,8 +191,8 @@ struct StashView: View {
     private var list: some View {
         VStack(spacing: 0) {
             if session.stashes.isEmpty {
-                EmptyHint(icon: "tray", text: "没有储藏",
-                          detail: "储藏用来临时收起未提交的改动，稍后再取回来")
+                EmptyHint(icon: "tray", text: L10n.t("stash.empty.none", "没有储藏"),
+                          detail: L10n.t("stash.empty.noneDetail", "储藏用来临时收起未提交的改动，稍后再取回来"))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -218,7 +223,7 @@ struct StashView: View {
                 HStack(spacing: 6) {
                     Text(stash.selector).font(TGType.font(9, design: .monospaced))
                     if !stash.branch.isEmpty {
-                        Text("分支 \(stash.branch)").font(TGType.font(9))
+                        Text(L10n.t("stash.row.branch", "分支 %@", [stash.branch])).font(TGType.font(9))
                     }
                 }
                 .foregroundStyle(.tertiary)
@@ -234,17 +239,17 @@ struct StashView: View {
             Task { await session.loadPreview() }
         }
         .contextMenu {
-            Button("应用") { Task { await session.apply(stash, pop: false) } }
-            Button("弹出") { Task { await session.apply(stash, pop: true) } }
+            Button(L10n.t("stash.button.apply", "应用")) { Task { await session.apply(stash, pop: false) } }
+            Button(L10n.t("stash.button.pop", "弹出")) { Task { await session.apply(stash, pop: true) } }
             Divider()
-            Button("删除…") { pendingDrop = stash }
+            Button(L10n.t("stash.button.drop", "删除…")) { pendingDrop = stash }
         }
     }
 
     private var previewPane: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(session.selected?.message ?? "选择一条储藏")
+                Text(session.selected?.message ?? L10n.t("stash.preview.select", "选择一条储藏"))
                     .font(TGType.font(10.5, weight: .medium))
                     .lineLimit(1)
                 Spacer()
@@ -254,7 +259,9 @@ struct StashView: View {
             .padding(.vertical, 5)
             Divider()
             MultiFileMergeDiffView(state: session.mergeState,
-                                   emptyText: session.selected == nil ? "选择左侧的储藏查看内容" : "这条储藏没有差异",
+                                   emptyText: session.selected == nil
+                                       ? L10n.t("stash.preview.emptyNoSelection", "选择左侧的储藏查看内容")
+                                       : L10n.t("stash.preview.emptyNoDiff", "这条储藏没有差异"),
                                    onChange: { session.optionsChanged($0) })
         }
     }

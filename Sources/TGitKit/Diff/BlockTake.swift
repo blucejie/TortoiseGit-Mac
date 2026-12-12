@@ -1,4 +1,5 @@
 import Foundation
+import TGitCore
 
 /// 「逐块采用」的几种方式。对应 TortoiseGitMerge 右键菜单里的
 /// `Use text block from 'theirs'` / `Use both text blocks (this one first/last)`。
@@ -14,9 +15,9 @@ public enum BlockTake: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .left: return "采用左栏这一块（旧版本）"
-        case .bothLeftFirst: return "两边都要（旧在前）"
-        case .bothRightFirst: return "两边都要（新在前）"
+        case .left: return L10n.t("diff.block.takeLeft", "采用左栏这一块（旧版本）")
+        case .bothLeftFirst: return L10n.t("diff.block.bothLeftFirst", "两边都要（旧在前）")
+        case .bothRightFirst: return L10n.t("diff.block.bothRightFirst", "两边都要（新在前）")
         }
     }
 }
